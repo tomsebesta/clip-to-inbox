@@ -877,6 +877,52 @@ test("16l Missing target folder: fails before downloading anything") { pb, dir i
     check(FakeWeb.requests.isEmpty, "downloaded anyway")
 }
 
+// MARK: - 18. Tracking pixels
+
+test("18a Pixels by size in HTML (attribute, style, 0 px, one side only) are never requested, dropped, not counted") { pb, dir in
+    let png = makePNG()
+    FakeWeb.reset(["https://example.com/photo.png": .ok(png, contentType: "image/png"),
+                   "https://example.com/line.png": .ok(png, contentType: "image/png")])
+    putHTML("""
+    <p>Hello <img src="https://track.example.net/o.gif?id=1" width="1" height="1" alt=""></p>
+    <p>A <img src="https://track.example.net/s.gif" style="width:1px !important; height: 1px;"></p>
+    <p>B <img src="https://track.example.net/z.gif" width="0" height="0"></p>
+    <p>C <img src="https://track.example.net/w.gif" width="2px"></p>
+    <p>D <img src="https://track.example.net/q.gif" width="600" style="width:1px;height:1px"></p>
+    <p>E <img alt="photo" src="https://example.com/photo.png" width="50%"></p>
+    <p>F <img src="https://example.com/line.png" width="1" height="600"></p>
+    """, pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    check(contents(url) == ["img-01-photo.png", "img-02-line.png", "text.md"], "files \(contents(url))")
+    check(notDownloaded(r) == 0, "notDownloaded \(r)")
+    check(!FakeWeb.requests.contains { $0.url?.host == "track.example.net" }, "pixel requested: \(FakeWeb.requests.map { $0.url!.absoluteString })")
+    check(readMD(r) == "Hello\n\nA\n\nB\n\nC\n\nD\n\nE ![photo](img-01-photo.png)\n\nF ![](img-02-line.png)\n", "md \(readMD(r).debugDescription)")
+}
+
+test("18b Pixels found after download (real size 1×1 and 2×2) are dropped, 3×3 is kept") { pb, dir in
+    FakeWeb.reset(["https://example.com/one.png": .ok(makePNG(width: 1, height: 1), contentType: "image/png"),
+                   "https://example.com/two.png": .ok(makePNG(width: 2, height: 2), contentType: "image/png"),
+                   "https://example.com/three.png": .ok(makePNG(width: 3, height: 3), contentType: "image/png")])
+    putHTML("<p>X <img src=\"https://example.com/one.png\"> <img src=\"https://example.com/two.png\"> <img src=\"https://example.com/three.png\"></p>", pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    check(contents(url) == ["img-01-three.png", "text.md"], "files \(contents(url))")
+    check(notDownloaded(r) == 0, "notDownloaded \(r)")
+    check(readMD(r) == "X ![](img-01-three.png)\n", "md \(readMD(r).debugDescription)")
+}
+
+test("18c E-mail with text and only a tracking pixel: text saved, no request") { pb, dir in
+    FakeWeb.reset([:])
+    pb.declareTypes([.html, .string], owner: nil)
+    pb.setData(Data("<p>Dobrý den,</p><p>posílám podklady.</p><img src=\"https://track.example.net/open?u=42\" width=\"1\" height=\"1\">".utf8), forType: .html)
+    pb.setData(Data("Dobrý den,\nposílám podklady.".utf8), forType: .string)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    check(savedKind(r) == .text, "kind \(r)")
+    check(FakeWeb.requests.isEmpty, "requests \(FakeWeb.requests.count)")
+    check(contents(dir) == [base + ".md"], "folder \(contents(dir))")
+}
+
 // MARK: - 17. Download switch
 
 /// Throwaway defaults domain, removed after the test.

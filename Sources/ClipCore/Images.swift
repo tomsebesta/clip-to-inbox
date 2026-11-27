@@ -46,6 +46,25 @@ public enum Images {
         return nil
     }
 
+    /// Largest side of a tracking pixel or spacer, in px.
+    public static let pixelMaxSide: Double = 2
+
+    /// Size given in HTML says tracking pixel: at least one side given and every given side
+    /// at most 2 px. Without a size in HTML it's not a pixel (decided after download).
+    public static func isPixel(width: Double?, height: Double?) -> Bool {
+        let sides = [width, height].compactMap { $0 }
+        return !sides.isEmpty && sides.allSatisfy { $0 <= pixelMaxSide }
+    }
+
+    /// Real size from the image header, without decoding it. Nil for SVG and unreadable data.
+    static func pixelSize(_ d: Data) -> (width: Int, height: Int)? {
+        guard let source = CGImageSourceCreateWithData(d as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        return (w, h)
+    }
+
     /// Bytes from the web: accepted only when they really are an image.
     /// Known formats by magic bytes; SVG only when the server says so and it starts like SVG;
     /// other formats ImageIO reads (HEIC, AVIF, TIFF...) become PNG, up to `maxPixels`.

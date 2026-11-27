@@ -5,10 +5,13 @@ public struct FetchedImage: Equatable {
     public let data: Data
     /// Extension by the real format (magic bytes), never by the URL.
     public let ext: String
+    /// Real size at most 2×2 px (tracking pixel, spacer): not saved, dropped from the text.
+    public let isPixel: Bool
 
-    public init(data: Data, ext: String) {
+    public init(data: Data, ext: String, isPixel: Bool = false) {
         self.data = data
         self.ext = ext
+        self.isPixel = isPixel
     }
 }
 
@@ -287,6 +290,11 @@ private final class Batch: NSObject, URLSessionDataDelegate {
               let status = (task.response as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
               let image = Images.prepareDownloaded(data, mimeType: mimeOf[id], maxPixels: limits.maxPixels)
         else { return }
+        if let size = Images.pixelSize(image.data),
+           Images.isPixel(width: Double(size.width), height: Double(size.height)) {
+            results[jobs[index].original] = FetchedImage(data: Data(), ext: image.ext, isPixel: true)
+            return
+        }
         results[jobs[index].original] = FetchedImage(data: image.data, ext: image.ext)
     }
 }

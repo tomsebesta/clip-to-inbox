@@ -65,6 +65,7 @@ HTML that points to a local image on your Mac (`file://`, which Word does) gets 
 - At most 20 MB per image, 200 MB and 200 images per save, 20 seconds per image and 60 seconds for the whole save. Whatever doesn't fit stays a link.
 - The bytes must really be an image (PNG, JPEG, GIF, WebP by their first bytes; SVG only when the server says SVG and the file starts like one; HEIC, AVIF and similar are converted to `png`). A login page or an error page is never saved as an image. The extension comes from the real format, not from the address.
 - An image that fails never stops the text: it stays a `![](https://...)` link and the notification says how many.
+- Tracking pixels and spacers are left out. An image the HTML sizes at 2×2 px or less (`width`/`height` attribute or inline `style`; one side given is enough) is never requested. An image that turns out to be 2×2 px or less after downloading is thrown away. Either way it disappears from the text (its alt text stays), so no Markdown viewer loads it later, and it isn't counted as not downloaded. Images without a size in the HTML are downloaded as usual.
 
 While images download, the icon shows an arrow; the menu bar stays responsive; a second click during that time only beeps.
 

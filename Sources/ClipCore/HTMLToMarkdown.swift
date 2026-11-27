@@ -8,17 +8,54 @@ public final class HTMLToMarkdown {
     /// (file name or URL), or nil to drop the image and keep only its alt text.
     public typealias ImageResolver = (_ src: String, _ alt: String) -> String?
 
-    private let resolveImage: ImageResolver
+    /// An <img> with the size the page gives it (attribute or inline style, in px).
+    public struct ImageTag {
+        public let src: String
+        public let alt: String
+        public let width: Double?
+        public let height: Double?
+    }
+
+    private let resolveImage: (ImageTag) -> String?
     private var boldDepth = 0
     private var italicDepth = 0
     private var strikeDepth = 0
 
     public init(images: @escaping ImageResolver) {
-        self.resolveImage = images
+        self.resolveImage = { images($0.src, $0.alt) }
+    }
+
+    public init(tags: @escaping (ImageTag) -> String?) {
+        self.resolveImage = tags
     }
 
     public static func convert(_ html: String, images: @escaping ImageResolver = { src, _ in src }) -> String {
         HTMLToMarkdown(images: images).convert(html)
+    }
+
+    public static func convert(_ html: String, tags: @escaping (ImageTag) -> String?) -> String {
+        HTMLToMarkdown(tags: tags).convert(html)
+    }
+
+    /// Size in px from `style` (wins, as in CSS) or the width/height attribute.
+    /// Nil when not given or not in px ("50%", "auto").
+    static func declaredSize(_ node: HTMLNode, _ name: String) -> Double? {
+        if let style = node["style"] {
+            for decl in style.split(separator: ";") {
+                let pair = decl.split(separator: ":", maxSplits: 1)
+                guard pair.count == 2, pair[0].trimmingCharacters(in: .whitespaces).lowercased() == name else { continue }
+                if let v = pixels(String(pair[1])) { return v }
+            }
+        }
+        return node[name].flatMap(pixels)
+    }
+
+    /// "1", "1px", " 0.5 px !important" -> number; anything else nil.
+    static func pixels(_ raw: String) -> Double? {
+        var s = raw.lowercased().replacingOccurrences(of: "!important", with: "").trimmingCharacters(in: .whitespaces)
+        if s.hasSuffix("px") { s = String(s.dropLast(2)).trimmingCharacters(in: .whitespaces) }
+        guard !s.isEmpty, s.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == ".") }), let v = Double(s) else { return nil }
+        return v
     }
 
     public func convert(_ html: String) -> String {
@@ -321,7 +358,9 @@ public final class HTMLToMarkdown {
     private func image(_ node: HTMLNode) -> String {
         let alt = collapseWhitespace(node["alt"] ?? "").trimmingCharacters(in: .whitespaces)
         guard let src = node["src"]?.trimmingCharacters(in: .whitespacesAndNewlines), !src.isEmpty,
-              let target = resolveImage(src, alt)
+              let target = resolveImage(ImageTag(src: src, alt: alt,
+                                                 width: Self.declaredSize(node, "width"),
+                                                 height: Self.declaredSize(node, "height")))
         else { return alt }
         let safeAlt = alt.replacingOccurrences(of: "]", with: "\\]").replacingOccurrences(of: "[", with: "\\[")
         let safeTarget = target.replacingOccurrences(of: " ", with: "%20")

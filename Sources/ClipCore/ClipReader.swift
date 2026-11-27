@@ -106,17 +106,18 @@ public enum ClipReader {
         var downloaded: [URL: FetchedImage] = [:]
         if let fetcher {
             var wanted: [URL] = []
-            _ = HTMLToMarkdown.convert(html) { src, _ in
-                if let url = remoteURL(src) { wanted.append(url) }
+            _ = HTMLToMarkdown.convert(html, tags: { tag in
+                if !Images.isPixel(width: tag.width, height: tag.height), let url = remoteURL(tag.src) { wanted.append(url) }
                 return nil
-            }
+            })
             if !wanted.isEmpty { downloaded = fetcher.fetch(wanted) }
         }
 
         var images: [ClipImage] = []
         var remote = 0
         var savedRemote: [URL: String] = [:] // the same picture twice on a page is saved once
-        let md = HTMLToMarkdown.convert(html) { src, _ in
+        let md = HTMLToMarkdown.convert(html, tags: { tag in
+            let src = tag.src
             let lower = src.lowercased()
             if lower.hasPrefix("data:") {
                 guard let decoded = Images.decodeDataURI(src),
@@ -137,18 +138,23 @@ public enum ClipReader {
                 return name
             }
             if let url = remoteURL(src) {
+                // Tracking pixels (and spacers) carry nothing to read: never downloaded,
+                // dropped from the text (alt text stays), so no Markdown viewer loads them later.
+                if Images.isPixel(width: tag.width, height: tag.height) { return nil }
                 if let name = savedRemote[url] { return name }
                 guard let image = downloaded[url] else {
                     remote += 1
                     return lower.hasPrefix("//") ? "https:" + src : src
                 }
+                // Turned out to be a pixel after downloading: dropped the same way.
+                if image.isPixel { return nil }
                 let name = Images.fileName(index: images.count + 1, ext: image.ext, original: webFileName(url))
                 images.append(ClipImage(fileName: name, data: image.data))
                 savedRemote[url] = name
                 return name
             }
             return nil // cid:, blob:, relative paths: nothing to point to
-        }
+        })
         return HTMLConversion(markdown: md, images: images, remoteImages: remote)
     }
 
