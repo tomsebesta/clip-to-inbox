@@ -1,6 +1,6 @@
-# Clip It
+# ClipItTo
 
-*Clip it like you mean it.*
+*Clip It Like You Mean It*
 
 A menu bar button for macOS that saves whatever is on your clipboard as a Markdown file, in one click, however long it is.
 
@@ -23,7 +23,7 @@ So: copy, click the icon, and the clipboard lands in your folder as `2026-01-31-
 
 Build it once in the Shortcuts app:
 
-1. Open **Shortcuts**, click **+**, name the shortcut "Clip It".
+1. Open **Shortcuts**, click **+**, name the shortcut "ClipItTo".
 2. Add **Get Clipboard**, then **Get Text from Input**. (Without the second action you would get `.rtf` or `.html` files instead of plain text.)
 3. Add **Current Date**, then **Format Date** on it: set *Date Format* to **Custom** and the format to `yyyy-MM-dd-HHmmss`.
 4. Add **Text** and put the *Formatted Date* variable in it, followed by `.md` (the result looks like `2026-01-31-142501.md`).
@@ -67,7 +67,7 @@ The app makes no network connections and collects nothing.
 ## Using the app
 
 - **Click** the icon: save the clipboard.
-- **Right-click** (or Control-click): Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Launch at Login · About Clip It · Quit.
+- **Right-click** (or Control-click): Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Launch at Login · About ClipItTo · Quit.
 
 The default folder is `~/Downloads`. The first time the app writes there, macOS asks whether it may access the folder.
 
@@ -79,16 +79,16 @@ You need macOS 13 or later and the Command Line Tools (`xcode-select --install`,
 git clone https://github.com/tomsebesta/clip-to-inbox.git
 cd clip-to-inbox
 ./test.sh       # optional: runs the tests, does not touch your clipboard
-./build.sh      # builds "Clip It.app" into ~/Applications
-open ~/Applications/"Clip It.app"
+./build.sh      # builds "ClipItTo.app" into ~/Applications
+open ~/Applications/"ClipItTo.app"
 ```
 
 Settings from the command line:
 
 ```sh
 defaults write cz.tomsebesta.clip-to-inbox folder ~/Documents/AI-inbox   # target folder (restart the app)
-~/Applications/"Clip It.app"/Contents/MacOS/ClipIt --enable-login         # launch at login
-~/Applications/"Clip It.app"/Contents/MacOS/ClipIt --help                 # all options
+~/Applications/"ClipItTo.app"/Contents/MacOS/ClipItTo --enable-login         # launch at login
+~/Applications/"ClipItTo.app"/Contents/MacOS/ClipItTo --help                 # all options
 ```
 
 ## Tip: AI in the terminal can read the clipboard itself

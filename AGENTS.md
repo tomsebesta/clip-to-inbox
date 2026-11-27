@@ -1,4 +1,4 @@
-# AGENTS.md: setting up Clip It for a user
+# AGENTS.md: setting up ClipItTo for a user
 
 You are an AI assistant (Claude Code, Codex, Cursor or similar) helping a user build and set up this menu bar app on their Mac. The user may not be a developer. Explain briefly what you do, ask before changing anything on their system, and never use `sudo`.
 

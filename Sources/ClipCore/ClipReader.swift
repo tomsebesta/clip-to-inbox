@@ -7,7 +7,7 @@ public enum ClipPayload {
     case text(Data)
     /// Markdown converted from HTML that only has remote images (links stay links): <time>.md.
     case markdown(String)
-    /// Text with local images: folder <time>/ with text.md and img-01.png, img-02.png...
+    /// Text with local images: folder <time>/ with text.md and img-01.<ext>, img-02.<ext>...
     case bundle(markdown: String, images: [ClipImage])
     /// Only an image, no text: <time>.png.
     case image(Data)
