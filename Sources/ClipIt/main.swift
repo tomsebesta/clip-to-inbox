@@ -72,7 +72,9 @@ enum Notifier {
     }
 }
 
-func describe(_ result: SaveResult) -> (ok: Bool, title: String, body: String) {
+/// `downloads`: whether web images were meant to be downloaded. When the user switched it
+/// off, the links are what they asked for, so they are not reported as "not downloaded".
+func describe(_ result: SaveResult, downloads: Bool = true) -> (ok: Bool, title: String, body: String) {
     let numbers = NumberFormatter()
     numbers.numberStyle = .decimal
     func count(_ n: Int) -> String { numbers.string(from: NSNumber(value: n)) ?? "\(n)" }
@@ -82,7 +84,7 @@ func describe(_ result: SaveResult) -> (ok: Bool, title: String, body: String) {
         var parts: [String] = []
         if kind != .image { parts.append("\(count(characters)) characters") }
         if images > 0 { parts.append(images == 1 ? "1 image" : "\(count(images)) images") }
-        if notDownloaded > 0 {
+        if notDownloaded > 0 && downloads {
             parts.append(notDownloaded == 1 ? "1 image not downloaded, kept as a link"
                                             : "\(count(notDownloaded)) images not downloaded, kept as links")
         }
@@ -144,6 +146,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         current.isEnabled = false
         current.toolTip = Settings.folder.path
         menu.addItem(.separator())
+        let downloads = add("Download Web Images", #selector(toggleDownloads))
+        downloads.state = ClipPreferences().downloadImages ? .on : .off
+        downloads.toolTip = "Off: images that are only online stay links, the app makes no network request."
         let login = add("Launch at Login", #selector(toggleLogin))
         switch LoginItem.status {
         case .enabled: login.state = .on
@@ -166,18 +171,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let payload = ClipReader.read(.general)
         let folder = Settings.folder
         let date = Date()
+        let prefs = ClipPreferences()
+        let downloads = prefs.downloadImages
+        let fetcher = prefs.imageFetcher()
         busy = true
-        if case .webPage = payload {
+        if case .webPage = payload, downloads {
             resetIcon?.cancel()
             item.button?.image = Icon.busy
             item.button?.toolTip = "\(AppInfo.name): downloading images…"
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = ClipWriter.save(payload, to: folder, date: date)
+            let result = ClipWriter.save(payload, to: folder, date: date, fetcher: fetcher)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.busy = false
-                let info = describe(result)
+                let info = describe(result, downloads: downloads)
                 self.flash(info.ok ? Icon.success : Icon.failure)
                 self.item.button?.toolTip = info.title + (info.body.isEmpty ? "" : " (\(info.body))")
                 Notifier.post(title: info.title, body: info.body)
@@ -191,6 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let work = DispatchWorkItem { [weak self] in self?.item.button?.image = Icon.idle }
         resetIcon = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    @objc private func toggleDownloads() {
+        let prefs = ClipPreferences()
+        prefs.downloadImages.toggle()
     }
 
     @objc private func openFolder() {
@@ -284,6 +297,7 @@ func printHelp(to handle: FileHandle) {
       --login-status    print the launch-at-login state
       --version
     Set the folder: defaults write \(Bundle.main.bundleIdentifier ?? "<bundle id>") folder <path>
+    Keep web images as links: defaults write \(Bundle.main.bundleIdentifier ?? "<bundle id>") \(ClipPreferences.downloadImagesKey) -bool false
 
     """
     handle.write(Data(text.utf8))
@@ -318,7 +332,9 @@ func runCommandLine(_ args: [String]) -> Int32? {
         print(Settings.folder.path)
         return 0
     case "--save":
-        let info = describe(ClipWriter.save(from: .general, to: Settings.folder))
+        let prefs = ClipPreferences()
+        let info = describe(ClipWriter.save(from: .general, to: Settings.folder, fetcher: prefs.imageFetcher()),
+                            downloads: prefs.downloadImages)
         print(info.title + (info.body.isEmpty ? "" : " (\(info.body))") + " in \(Settings.folder.path)")
         return info.ok ? 0 : 1
     case "--version":

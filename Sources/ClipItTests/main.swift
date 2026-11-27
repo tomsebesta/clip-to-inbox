@@ -877,6 +877,50 @@ test("16l Missing target folder: fails before downloading anything") { pb, dir i
     check(FakeWeb.requests.isEmpty, "downloaded anyway")
 }
 
+// MARK: - 17. Download switch
+
+/// Throwaway defaults domain, removed after the test.
+func withTestDefaults(_ body: (UserDefaults) throws -> Void) rethrows {
+    let suite = "clipit-test-\(UUID().uuidString)"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    try body(defaults)
+}
+
+test("17a Download switch: on by default, stored under downloadImages, false and \"NO\" both read as off") { _, _ in
+    withTestDefaults { d in
+        let prefs = ClipPreferences(defaults: d)
+        check(prefs.downloadImages, "default should be on")
+        prefs.downloadImages = false
+        check(d.object(forKey: "downloadImages") as? Bool == false, "not stored under downloadImages")
+        check(!ClipPreferences(defaults: d).downloadImages, "off not read back")
+        d.set("NO", forKey: "downloadImages") // what a hand-typed `defaults write ... downloadImages NO` gives
+        check(!ClipPreferences(defaults: d).downloadImages, "string NO not read as off")
+        d.set(true, forKey: "downloadImages")
+        check(ClipPreferences(defaults: d).downloadImages, "on not read back")
+    }
+}
+
+test("17b Download switch off: no request at all, images stay links") { pb, dir in
+    try withTestDefaults { d in
+        let prefs = ClipPreferences(defaults: d)
+        prefs.downloadImages = false
+        FakeWeb.reset(["https://example.com/a.png": .ok(makePNG(), contentType: "image/png")])
+        putHTML("<p>Mail</p><img src=\"https://example.com/a.png\">", pb)
+        let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: prefs.imageFetcher(web: fakeFetcher()))
+        check(FakeWeb.requests.isEmpty, "requests sent: \(FakeWeb.requests.count)")
+        check(savedKind(r) == .markdown, "kind \(r)")
+        check(readMD(r) == "Mail\n\n![](https://example.com/a.png)\n", "md \(readMD(r).debugDescription)")
+
+        // Switched back on, the same clipboard downloads.
+        prefs.downloadImages = true
+        let sub = dir.appendingPathComponent("on", isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: false)
+        let r2 = ClipWriter.save(from: pb, to: sub, date: fixedDate, fetcher: prefs.imageFetcher(web: fakeFetcher()))
+        check(FakeWeb.requests.count == 1 && savedKind(r2) == .folder, "on: \(r2), requests \(FakeWeb.requests.count)")
+    }
+}
+
 test("12 The general clipboard was not touched") { _, _ in
     check(NSPasteboard.general.changeCount == generalChangeCount, "general pasteboard changed")
 }

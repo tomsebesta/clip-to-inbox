@@ -68,14 +68,16 @@ HTML that points to a local image on your Mac (`file://`, which Word does) gets 
 
 While images download, the icon shows an arrow; the menu bar stays responsive; a second click during that time only beeps.
 
+Downloading is on by default. Switch it off with **Download Web Images** in the menu, or `defaults write cz.tomsebesta.clip-to-inbox downloadImages -bool false`. Then images behind `https://` stay links, as in a mail client that blocks remote images, and the app makes no network request at all. Worth it if you often clip e-mails: their images can be tracking pixels that tell the sender you opened the mail.
+
 After writing, the app reads the file back and compares it with what it meant to write. The icon shows the result for two seconds: a check mark when saved, a warning triangle when not. If you allow notifications, you also get the file name, the number of characters and images, and how many web images stayed links.
 
-The app connects only to the image addresses in what you copied, only when you click, and collects nothing.
+The app connects only to the image addresses in what you copied, only when you click (never with Download Web Images off), and collects nothing.
 
 ## Using the app
 
 - **Click** the icon: save the clipboard.
-- **Right-click** (or Control-click): the tagline (gray, not clickable) · Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Launch at Login · About ClipItTo · Quit.
+- **Right-click** (or Control-click): the tagline (gray, not clickable) · Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Download Web Images (on/off) · Launch at Login · About ClipItTo · Quit.
 
 The default folder is `~/Downloads`. The first time the app writes there, macOS asks whether it may access the folder.
 
@@ -95,6 +97,7 @@ Settings from the command line:
 
 ```sh
 defaults write cz.tomsebesta.clip-to-inbox folder ~/Documents/clips      # target folder (restart the app)
+defaults write cz.tomsebesta.clip-to-inbox downloadImages -bool false    # keep web images as links, no network
 ~/Applications/"ClipItTo.app"/Contents/MacOS/ClipItTo --enable-login         # launch at login
 ~/Applications/"ClipItTo.app"/Contents/MacOS/ClipItTo --help                 # all options
 ```
