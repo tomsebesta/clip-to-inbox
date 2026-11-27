@@ -200,10 +200,10 @@ test("5  RTFD with NSTextAttachment: folder + image in place") { pb, dir in
     let result = ClipWriter.save(from: pb, to: dir, date: fixedDate)
     guard let url = savedURL(result) else { check(false, "not saved: \(result)"); return }
     check(savedKind(result) == .folder, "kind \(String(describing: savedKind(result)))")
-    check(contents(url) == ["img-01.png", "text.md"], "folder content \(contents(url))")
+    check(contents(url) == ["img-01-obrazek.png", "text.md"], "folder content \(contents(url))")
     let md = try String(contentsOf: url.appendingPathComponent("text.md"), encoding: .utf8)
-    check(md == "Poznámka před ![](img-01.png) a za obrázkem 😀\n", "markdown: \(md.debugDescription)")
-    check(decodable(try Data(contentsOf: url.appendingPathComponent("img-01.png"))), "image not decodable")
+    check(md == "Poznámka před ![](img-01-obrazek.png) a za obrázkem 😀\n", "markdown: \(md.debugDescription)")
+    check(decodable(try Data(contentsOf: url.appendingPathComponent("img-01-obrazek.png"))), "image not decodable")
 }
 
 // MARK: - 6. Text + PNG preview (Word)
@@ -458,6 +458,74 @@ test("14 HTML with 120 data: images: img-100 naming, all in place, fast") { pb, 
     let md = try String(contentsOf: url.appendingPathComponent("text.md"), encoding: .utf8)
     check(md.contains("![](img-100.png)") && md.contains("![](img-120.png)"), "links")
     print("      (120 images in \(String(format: "%.2f", seconds)) s)")
+}
+
+// MARK: - 15. Image names keep the original name
+
+func rtfdImageFolder(filename: String, data: Data, pb: NSPasteboard, dir: URL) throws -> [String] {
+    let wrapper = FileWrapper(regularFileWithContents: data)
+    wrapper.preferredFilename = filename
+    let s = NSMutableAttributedString(string: "Před ")
+    s.append(NSAttributedString(attachment: NSTextAttachment(fileWrapper: wrapper)))
+    s.append(NSAttributedString(string: " za\n"))
+    guard let rtfd = s.rtfd(from: NSRange(location: 0, length: s.length), documentAttributes: [:]) else { return [] }
+    let rtfdType = NSPasteboard.PasteboardType("com.apple.flat-rtfd")
+    pb.declareTypes([rtfdType, .string], owner: nil)
+    pb.setData(rtfd, forType: rtfdType)
+    pb.setData(Data("Před  za\n".utf8), forType: .string)
+    guard let url = savedURL(ClipWriter.save(from: pb, to: dir, date: fixedDate)) else { return [] }
+    return contents(url)
+}
+
+func htmlFileImageFolder(filename: String, pb: NSPasteboard, dir: URL) throws -> [String] {
+    let src = FileManager.default.temporaryDirectory.appendingPathComponent("clipit-src-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: src) }
+    let file = src.appendingPathComponent(filename)
+    try makePNG().write(to: file)
+    let html = "<p>Před</p><img src=\"\(file.absoluteString)\"><p>Za</p>"
+    pb.declareTypes([.html, .string], owner: nil)
+    pb.setData(Data(html.utf8), forType: .html)
+    pb.setData(Data("Před\nZa".utf8), forType: .string)
+    guard let url = savedURL(ClipWriter.save(from: pb, to: dir, date: fixedDate)) else { return [] }
+    return contents(url)
+}
+
+test("15a RTFD preferredFilename 'Graf tržeb Q3.png' -> img-01-Graf-tržeb-Q3.png") { pb, dir in
+    let f = try rtfdImageFolder(filename: "Graf tržeb Q3.png", data: makePNG(), pb: pb, dir: dir)
+    check(f == ["img-01-Graf-tržeb-Q3.png", "text.md"], "\(f)")
+}
+
+test("15b RTFD 'Pasted Graphic 2.tiff' (TIFF data) -> img-01.png") { pb, dir in
+    let tiff = NSBitmapImageRep(data: makePNG())!.representation(using: .tiff, properties: [:])!
+    let f = try rtfdImageFolder(filename: "Pasted Graphic 2.tiff", data: tiff, pb: pb, dir: dir)
+    check(f == ["img-01.png", "text.md"], "\(f)")
+}
+
+test("15c HTML file:// clip_image001.png -> img-01.png") { pb, dir in
+    let f = try htmlFileImageFolder(filename: "clip_image001.png", pb: pb, dir: dir)
+    check(f == ["img-01.png", "text.md"], "\(f)")
+}
+
+test("15d HTML file:// 'logo firmy.jpg' (PNG bytes) -> img-01-logo-firmy.png, ext by real format") { pb, dir in
+    let f = try htmlFileImageFolder(filename: "logo firmy.jpg", pb: pb, dir: dir)
+    check(f == ["img-01-logo-firmy.png", "text.md"], "\(f)")
+}
+
+test("15e HTML file:// nonsense names (UUID, digits, Image3) -> img-01.png") { pb, dir in
+    for name in ["3F2504E0-4F89-11D3-9A0C-0305E82C3301.png", "20260101123456.png", "Image3.png", "image.png"] {
+        let sub = dir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let f = try htmlFileImageFolder(filename: name, pb: pb, dir: sub)
+        check(f == ["img-01.png", "text.md"], "\(name): \(f)")
+    }
+}
+
+test("15f Forbidden characters removed, 60 char limit, Screenshot name kept") { pb, dir in
+    check(Images.fileName(index: 2, ext: "png", original: "a/b:c\\d?e*f\"g<h>i|j.png") == "img-02-abcdefghij.png", "forbidden")
+    let long = String(repeating: "ž", count: 80) + ".png"
+    check(Images.fileName(index: 1, ext: "png", original: long) == "img-01-" + String(repeating: "ž", count: 60) + ".png", "long")
+    check(Images.fileName(index: 1, ext: "png", original: "Snímek obrazovky 2026-01-31 v 14.25.01.png") == "img-01-Snímek-obrazovky-2026-01-31-v-14.25.01.png", "screenshot \(Images.fileName(index: 1, ext: "png", original: "Snímek obrazovky 2026-01-31 v 14.25.01.png"))")
 }
 
 test("12 The general clipboard was not touched") { _, _ in

@@ -13,7 +13,7 @@ public struct ClipImage: Equatable {
     }
 }
 
-enum Images {
+public enum Images {
     /// File extension for formats every Markdown viewer and AI reads as-is.
     /// Anything else (TIFF, HEIC, BMP...) is converted to PNG.
     static func sniffExtension(_ d: Data) -> String? {
@@ -63,7 +63,41 @@ enum Images {
         return (Data(text.utf8), mime)
     }
 
-    static func fileName(index: Int, ext: String) -> String {
-        String(format: "img-%02d.%@", index, ext)
+    /// img-01.png, or img-01-<original-name>.png when the original name is meaningful.
+    public static func fileName(index: Int, ext: String, original: String? = nil) -> String {
+        let number = String(format: "img-%02d", index)
+        if let original, let stem = cleanStem(original) { return "\(number)-\(stem).\(ext)" }
+        return "\(number).\(ext)"
+    }
+
+    /// Meaningful part of an original file name, sanitized. Nil if the name says nothing.
+    static func cleanStem(_ original: String) -> String? {
+        var stem = original.trimmingCharacters(in: .whitespacesAndNewlines)
+        let ext = (stem as NSString).pathExtension
+        if (1...5).contains(ext.count), ext.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) }) {
+            stem = (stem as NSString).deletingPathExtension
+        }
+        stem = stem.trimmingCharacters(in: .whitespacesAndNewlines)
+        if stem.isEmpty || isNonsenseName(stem) { return nil }
+        let forbidden = Set("/:\\?*\"<>|()[]#%")
+        var out = ""
+        for ch in stem {
+            if forbidden.contains(ch) { continue }
+            if ch.unicodeScalars.contains(where: { CharacterSet.controlCharacters.contains($0) || CharacterSet.newlines.contains($0) }) { continue }
+            out.append(ch.isWhitespace ? "-" : ch)
+        }
+        while out.contains("--") { out = out.replacingOccurrences(of: "--", with: "-") }
+        out = out.trimmingCharacters(in: CharacterSet(charactersIn: "-."))
+        if out.count > 60 { out = String(out.prefix(60)).trimmingCharacters(in: CharacterSet(charactersIn: "-.")) }
+        return out.isEmpty ? nil : out
+    }
+
+    /// Names that carry no information: Word clip_image001, image2, Pasted Graphic 3, numbers, UUIDs, hashes.
+    static func isNonsenseName(_ stem: String) -> Bool {
+        let patterns = [#"^clip_image\d+$"#, #"^image\d*$"#, #"^pasted graphic( \d+)?$"#, #"^[\d\s._-]+$"#]
+        for p in patterns where stem.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil { return true }
+        let compact = stem.filter { $0 != "-" && $0 != "_" && !$0.isWhitespace }
+        if compact.count >= 16, compact.allSatisfy({ $0.isHexDigit }) { return true }
+        return false
     }
 }

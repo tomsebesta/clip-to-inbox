@@ -56,7 +56,7 @@ Files are named by the time of saving, `YYYY-MM-DD-HHMMSS`. If the name is taken
 | files copied in Finder | nothing yet, you get a message |
 | empty clipboard | nothing, you get a message |
 
-Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg` as found. Only formats that most Markdown viewers can't show (TIFF, HEIC and similar) are converted to `png`. An image-only clipboard is always saved as `<time>.png`.
+Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg` as found. Only formats that most Markdown viewers can't show (TIFF, HEIC and similar) are converted to `png`. An image-only clipboard is always saved as `<time>.png`. When the original file name is known and meaningful (RTFD attachment, local `file://` image), it is kept: `img-01-Graf-tržeb-Q3.png`. Spaces become `-`, `/ : \ ? * " < > | ( ) [ ] # %` are dropped, the name is cut to 60 characters. Meaningless names (`clip_image001`, `image2`, `Pasted Graphic 2`, numbers only, UUIDs and hashes) and `data:` images get plain `img-01.<ext>`. The alt text in Markdown is unchanged.
 
 HTML that points to a local image on your Mac (`file://`, which Word does) gets that image copied into the folder. Nothing is downloaded from the internet: images behind `https://` stay links.
 

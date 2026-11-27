@@ -65,7 +65,7 @@ pbpaste | cmp - "<folder>/<newest file>.md" && echo identical
 
 `pbpaste | cmp` applies only to plain text. For a **web page with images** (or Notes, Word, Pages) the expected result is a folder `<time>/` containing `text.md` and `img-01.<ext>`, `img-02.<ext>`..., and `text.md` links each image as `![](img-01.<ext>)`. Open `text.md` and check that the images are where they were on the page. Don't compare it with `pbpaste`: it is converted Markdown, not the plain clipboard text.
 
-Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg`; TIFF and HEIC are converted to `png`. An image-only clipboard is saved as `<time>.png`. HTML with a local `file://` image (Word) gets the image copied into the folder; nothing is downloaded from the internet.
+Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg`; TIFF and HEIC are converted to `png`. An image-only clipboard is saved as `<time>.png`. When the original file name is known and meaningful (RTFD attachment, local `file://` image), it is kept: `img-01-Graf-tržeb-Q3.png`. Spaces become `-`, `/ : \ ? * " < > | ( ) [ ] # %` are dropped, the name is cut to 60 characters. Meaningless names (`clip_image001`, `image2`, `Pasted Graphic 2`, numbers only, UUIDs and hashes) and `data:` images get plain `img-01.<ext>`. The alt text in Markdown is unchanged. HTML with a local `file://` image (Word) gets the image copied into the folder; nothing is downloaded from the internet.
 
 ## 6. Explain it to the user
 

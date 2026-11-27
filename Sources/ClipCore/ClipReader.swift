@@ -104,7 +104,7 @@ public enum ClipReader {
                       let d = try? Data(contentsOf: url),
                       let prepared = Images.prepare(d)
                 else { return nil }
-                let name = Images.fileName(index: images.count + 1, ext: prepared.ext)
+                let name = Images.fileName(index: images.count + 1, ext: prepared.ext, original: url.lastPathComponent)
                 images.append(ClipImage(fileName: name, data: prepared.data))
                 return name
             }
@@ -134,7 +134,8 @@ public enum ClipReader {
                 return
             }
             if let prepared = attachmentImage(attachment) {
-                let name = Images.fileName(index: images.count + 1, ext: prepared.ext)
+                let original = attachment.fileWrapper?.preferredFilename ?? attachment.fileWrapper?.filename
+                let name = Images.fileName(index: images.count + 1, ext: prepared.ext, original: original)
                 images.append(ClipImage(fileName: name, data: prepared.data))
                 out += "![](\(name))"
             } else if let fileName = attachment.fileWrapper?.preferredFilename ?? attachment.fileWrapper?.filename {
