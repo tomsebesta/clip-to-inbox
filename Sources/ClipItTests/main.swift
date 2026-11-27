@@ -370,6 +370,28 @@ test("11 HTML to Markdown") { _, _ in
 
 // MARK: - Summary
 
+test("11b Big HTML (300k+ characters, image in the middle) converts quickly and keeps the text") { pb, dir in
+    var body = ""
+    var expectedWords = 0
+    while body.utf8.count < 600_000 {
+        body += "<p>Příliš <b>žluťoučký</b> kůň úpěl <a href=\"https://example.com\">ďábelské</a> ódy 😀 &amp; čaj.</p>\n"
+        expectedWords += 1
+    }
+    let html = body + "<img src=\"data:image/png;base64,\(makePNG().base64EncodedString())\">" + body
+    pb.declareTypes([.html, .string], owner: nil)
+    pb.setData(Data(html.utf8), forType: .html)
+    pb.setData(Data("plain".utf8), forType: .string)
+    let start = Date()
+    let result = ClipWriter.save(from: pb, to: dir, date: fixedDate)
+    let seconds = Date().timeIntervalSince(start)
+    check(seconds < 10, "took \(seconds) s")
+    guard let url = savedURL(result) else { check(false, "not saved: \(result)"); return }
+    let md = try String(contentsOf: url.appendingPathComponent("text.md"), encoding: .utf8)
+    check(md.components(separatedBy: "Příliš **žluťoučký** kůň úpěl [ďábelské](https://example.com) ódy 😀 & čaj.").count - 1 == expectedWords * 2, "paragraph count")
+    check(md.contains("\n\n![](img-01.png)\n\n"), "image not in place")
+    print("      (\(html.utf8.count / 1024) KB of HTML in \(String(format: "%.2f", seconds)) s)")
+}
+
 test("12 The general clipboard was not touched") { _, _ in
     check(NSPasteboard.general.changeCount == generalChangeCount, "general pasteboard changed")
 }
