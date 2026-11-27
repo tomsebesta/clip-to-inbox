@@ -22,7 +22,14 @@ if ! xcode-select -p >/dev/null 2>&1; then
 fi
 
 echo "Building ${APP_NAME} ${APP_VERSION}..."
-swift build -c release --product ClipIt 2>&1 | grep -Ev "ld: warning: search path" || true
+# Exit status of swift build itself, not of the filter: a failed build must stop here,
+# otherwise the binary from the previous build would run.
+if ! out="$(swift build -c release --product ClipIt 2>&1)"; then
+    printf '%s\n' "$out" | grep -Ev "ld: warning: search path" >&2 || true
+    echo "Build failed." >&2
+    exit 1
+fi
+printf '%s\n' "$out" | grep -Ev "ld: warning: search path" || true
 BIN="$(swift build -c release --show-bin-path)/ClipIt"
 if [ ! -x "$BIN" ]; then
     echo "Build failed." >&2
