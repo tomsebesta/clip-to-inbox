@@ -60,7 +60,7 @@ Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or 
 
 HTML that points to a local image on your Mac (`file://`, which Word does) gets that image copied into the folder. Nothing is downloaded from the internet: images behind `https://` stay links.
 
-After writing, the app reads the file back and compares it with what it meant to write. The icon shows the result for two seconds: a check mark when saved, an exclamation mark when not. If you allow notifications, you also get the file name and the number of characters.
+After writing, the app reads the file back and compares it with what it meant to write. The icon shows the result for two seconds: a check mark when saved, a warning triangle when not. If you allow notifications, you also get the file name and the number of characters.
 
 The app makes no network connections and collects nothing.
 
