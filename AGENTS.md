@@ -42,7 +42,13 @@ open ~/Applications/"<APP_NAME>.app"
 ~/Applications/"<APP_NAME>.app"/Contents/MacOS/<EXECUTABLE> --enable-login
 ```
 
-`<EXECUTABLE>` is `APP_NAME` without spaces. If the output says it is waiting for approval, System Settings opens at General > Login Items: tell the user to switch the app on there. macOS shows it as from an unidentified developer because it was built and signed on this Mac; that is expected.
+`<EXECUTABLE>` is `APP_NAME` without spaces. Launch at login is turned on from the command line with `--enable-login`. Then verify the result:
+
+```sh
+~/Applications/"<APP_NAME>.app"/Contents/MacOS/<EXECUTABLE> --login-status
+```
+
+`Launch at login: enabled` means done. If it says "waiting for approval" (state `requiresApproval`), open System Settings > General > Login Items (`--enable-login` tries to open it) and tell the user to switch the app on there, then run `--login-status` again. macOS shows it as from an unidentified developer because it was built and signed on this Mac; that is expected.
 
 ## 5. Test with the user
 
@@ -50,19 +56,21 @@ Do not overwrite the user's clipboard without asking, they may have something on
 
 1. Ask the user to copy a long text (a chat answer, a web page) and click the new icon in the menu bar (a speech bubble with an arrow pointing down).
 2. The first time, macOS asks whether the app may access the folder. Tell the user to click Allow.
-3. The icon shows a check mark for two seconds. Check that a new `.md` file is in the folder, and that it matches the clipboard:
+3. The icon shows a check mark for two seconds. For **plain text**, check that a new `.md` file is in the folder and matches the clipboard:
 
 ```sh
 ls -t "<folder>" | head -3
 pbpaste | cmp - "<folder>/<newest file>.md" && echo identical
 ```
 
-Also try a web page with an image: it becomes a folder with `text.md` and `img-01.png`.
+`pbpaste | cmp` applies only to plain text. For a **web page with images** (or Notes, Word, Pages) the expected result is a folder `<time>/` containing `text.md` and `img-01.<ext>`, `img-02.<ext>`..., and `text.md` links each image as `![](img-01.<ext>)`. Open `text.md` and check that the images are where they were on the page. Don't compare it with `pbpaste`: it is converted Markdown, not the plain clipboard text.
+
+Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg`; TIFF and HEIC are converted to `png`. An image-only clipboard is saved as `<time>.png`. HTML with a local `file://` image (Word) gets the image copied into the folder; nothing is downloaded from the internet.
 
 ## 6. Explain it to the user
 
 - **Click** the icon: save the clipboard as a file in the folder.
-- **Right-click**: menu with Save Clipboard, Open Folder, Change Folder…, Launch at Login, About, Quit.
+- **Right-click**: menu with Save Clipboard, Open Folder, Change Folder…, an info line "Saving to: <folder name>" (gray, not clickable), Launch at Login, About <APP_NAME>, Quit.
 - Check mark = saved and verified. Exclamation mark = nothing saved (empty clipboard, copied files) or an error; with notifications allowed, the reason is shown.
 - After every rebuild, macOS asks for folder access again. That is normal for apps built at home.
 
@@ -71,7 +79,7 @@ Also try a web page with an image: it becomes a folder with `text.md` and `img-0
 ```sh
 <app binary> --help            # all options
 <app binary> --folder          # current target folder
-<app binary> --login-status
+<app binary> --login-status    # enabled / waiting for approval (requiresApproval) / disabled
 <app binary> --disable-login
 <app binary> --save            # save the clipboard once, without the menu bar
 ```

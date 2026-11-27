@@ -16,7 +16,7 @@ So: copy, click the icon, and the clipboard lands in your folder as `2026-01-31-
 |---|---|---|
 | For | everyone | people who don't mind building from source |
 | Time | 1 minute | about 5 minutes, with an AI assistant |
-| Saves | text as `.md`, images as `.png` | everything in the table below, with a check |
+| Saves | plain text as `.md` only | everything in the table below, with a check |
 | Lives in | the Shortcuts menu bar | its own menu bar icon |
 
 ### Shortcut (1 minute)
@@ -25,10 +25,14 @@ Build it once in the Shortcuts app:
 
 1. Open **Shortcuts**, click **+**, name the shortcut "Clip It".
 2. Add **Get Clipboard**, then **Get Text from Input**. (Without the second action you would get `.rtf` or `.html` files instead of plain text.)
-3. Add **If** *Text* *has any value*:
-   - inside **If**: **Set Name** of *Text* to the **Current Date** in the custom format `yyyy-MM-dd-HHmmss`, with `.md` at the end, then **Save File** to **Downloads** with **Ask Where to Save** switched off;
-   - inside **Otherwise** (an image without text): the same **Set Name** and **Save File**, but on *Clipboard* and with `.png` at the end.
-4. In the shortcut's details, switch on **Pin in Menu Bar**. Optionally give it a keyboard shortcut.
+3. Add **Current Date**, then **Format Date** on it: set *Date Format* to **Custom** and the format to `yyyy-MM-dd-HHmmss`.
+4. Add **Text** and put the *Formatted Date* variable in it, followed by `.md` (the result looks like `2026-01-31-142501.md`).
+5. Add **Set Name** of the text from step 2 to that *Text*, then **Save File** to **Downloads** with **Ask Where to Save** switched off.
+6. In the shortcut's details, switch on **Pin in Menu Bar**. Optionally give it a keyboard shortcut.
+
+<!-- screenshot zkratky doplní autor -->
+
+The Shortcut handles text only. If the clipboard holds just an image, or a page with images, use the app: it keeps the images next to the text.
 
 ### App (5 minutes with an AI assistant)
 
@@ -45,12 +49,16 @@ Files are named by the time of saving, `YYYY-MM-DD-HHMMSS`. If the name is taken
 | Clipboard | Result |
 |---|---|
 | text, including Markdown from the Copy button in ChatGPT or Claude | `<time>.md`, byte for byte the same as the clipboard |
-| a web page, note or document **with images** (Safari, Chrome, Notes, Word, Pages) | folder `<time>/` with `text.md` and `img-01.png`, `img-02.png`..., each image linked as `![](img-01.png)` where it was in the text |
+| a web page, note or document **with images** (Safari, Chrome, Notes, Word, Pages) | folder `<time>/` with `text.md` and `img-01.<ext>`, `img-02.<ext>`..., each image linked as `![](img-01.<ext>)` where it was in the text |
 | a web page with images that are only online (`https://`) | `<time>.md` with the images left as `![](https://...)` links; nothing is downloaded |
 | formatted text **without images** | `<time>.md` from the plain text |
 | only an image (screenshot to clipboard, Copy Image) | `<time>.png` |
 | files copied in Finder | nothing yet, you get a message |
 | empty clipboard | nothing, you get a message |
+
+Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg` as found. Only formats that most Markdown viewers can't show (TIFF, HEIC and similar) are converted to `png`. An image-only clipboard is always saved as `<time>.png`.
+
+HTML that points to a local image on your Mac (`file://`, which Word does) gets that image copied into the folder. Nothing is downloaded from the internet: images behind `https://` stay links.
 
 After writing, the app reads the file back and compares it with what it meant to write. The icon shows the result for two seconds: a check mark when saved, an exclamation mark when not. If you allow notifications, you also get the file name and the number of characters.
 
@@ -59,7 +67,7 @@ The app makes no network connections and collects nothing.
 ## Using the app
 
 - **Click** the icon: save the clipboard.
-- **Right-click** (or Control-click): Save Clipboard · Open Folder · Change Folder… · Launch at Login · About · Quit.
+- **Right-click** (or Control-click): Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Launch at Login · About Clip It · Quit.
 
 The default folder is `~/Downloads`. The first time the app writes there, macOS asks whether it may access the folder.
 
