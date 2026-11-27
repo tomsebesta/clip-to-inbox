@@ -65,13 +65,13 @@ pbpaste | cmp - "<folder>/<newest file>.md" && echo identical
 
 `pbpaste | cmp` applies only to plain text. For a **web page with images** (or Notes, Word, Pages) the expected result is a folder `<time>/` containing `text.md` and `img-01.<ext>`, `img-02.<ext>`..., and `text.md` links each image as `![](img-01.<ext>)`. Open `text.md` and check that the images are where they were on the page. Don't compare it with `pbpaste`: it is converted Markdown, not the plain clipboard text.
 
-Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg`; TIFF and HEIC are converted to `png`. An image-only clipboard is saved as `<time>.png`. When the original file name is known and meaningful (RTFD attachment, local `file://` image), it is kept: `img-01-Graf-tržeb-Q3.png`. Spaces become `-`, `/ : \ ? * " < > | ( ) [ ] # %` are dropped, the name is cut to 60 characters. Meaningless names (`clip_image001`, `image2`, `Pasted Graphic 2`, numbers only, UUIDs and hashes) and `data:` images get plain `img-01.<ext>`. The alt text in Markdown is unchanged. HTML with a local `file://` image (Word) gets the image copied into the folder; nothing is downloaded from the internet.
+Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg`; TIFF and HEIC are converted to `png`. An image-only clipboard is saved as `<time>.png`. When the original file name is known and meaningful (RTFD attachment, local `file://` image, last part of a web address), it is kept: `img-01-Graf-tržeb-Q3.png`. Spaces become `-`, `/ : \ ? * " < > | ( ) [ ] # %` are dropped, the name is cut to 60 characters. Meaningless names (`clip_image001`, `image2`, `Pasted Graphic 2`, numbers only, UUIDs and hashes) and `data:` images get plain `img-01.<ext>`. The alt text in Markdown is unchanged. HTML with a local `file://` image (Word) gets the image copied into the folder. Images behind `https://` or `http://` are downloaded (HTTPS only, plain GET, no cookies; max 20 MB per image, 200 MB and 200 images per save, 20 s per image, 60 s in total; never `localhost` or local network addresses). An image that fails stays a `![](https://...)` link and the notification says how many were not downloaded; the text is always saved. While images download, the icon shows a down arrow.
 
 ## 6. Explain it to the user
 
 - **Click** the icon: save the clipboard as a file in the folder.
 - **Right-click**: menu with the tagline from APP_TAGLINE at the top (gray italic, not clickable, then a separator), Save Clipboard, Open Folder, Change Folder…, an info line "Saving to: <folder name>" (gray, not clickable), Launch at Login, About <APP_NAME>, Quit.
-- Check mark = saved and verified. Warning triangle = nothing saved (empty clipboard, copied files) or an error; with notifications allowed, the reason is shown.
+- Check mark = saved and verified. Warning triangle = nothing saved (empty clipboard, copied files) or an error; with notifications allowed, the reason is shown. Down arrow = downloading images from the web, wait a moment.
 - After every rebuild, macOS asks for folder access again. That is normal for apps built at home.
 
 ## Useful commands
@@ -86,4 +86,4 @@ Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or 
 
 ## If you change the code
 
-Keep the logic in `Sources/ClipCore` (no UI there) and the menu bar app in `Sources/ClipIt`. Tests in `Sources/ClipItTests` must use a named pasteboard (`NSPasteboard(name:)`) released after the test, never `NSPasteboard.general`, and write only to a temporary folder. Run `./test.sh` before `./build.sh`.
+Keep the logic in `Sources/ClipCore` (no UI there) and the menu bar app in `Sources/ClipIt`. Tests in `Sources/ClipItTests` must use a named pasteboard (`NSPasteboard(name:)`) released after the test, never `NSPasteboard.general`, and write only to a temporary folder. Tests never use the internet: web images go through the `FakeWeb` URLProtocol (`WebImageFetcher(protocolClasses:)`) or `NoImageFetching`. Download limits and blocked hosts live in `Sources/ClipCore/WebImages.swift`. Run `./test.sh` before `./build.sh`.

@@ -49,20 +49,28 @@ Files are named by the time of saving, `YYYY-MM-DD-HHMMSS`. If the name is taken
 | Clipboard | Result |
 |---|---|
 | text, including Markdown from the Copy button in ChatGPT or Claude | `<time>.md`, byte for byte the same as the clipboard |
-| a web page, note or document **with images** (Safari, Chrome, Notes, Word, Pages) | folder `<time>/` with `text.md` and `img-01.<ext>`, `img-02.<ext>`..., each image linked as `![](img-01.<ext>)` where it was in the text |
-| a web page with images that are only online (`https://`) | `<time>.md` with the images left as `![](https://...)` links; nothing is downloaded |
+| a web page, note or document **with images** (Safari, Chrome, Notes, Word, Pages) | folder `<time>/` with `text.md` and `img-01.<ext>`, `img-02.<ext>`..., each image linked as `![](img-01.<ext>)` where it was in the text; images that are only online (`https://`) are downloaded |
+| a web page whose images can't be downloaded (offline, blocked, too big) | the same, but those images stay `![](https://...)` links; if none could be downloaded, just `<time>.md` |
 | formatted text **without images** | `<time>.md` from the plain text |
 | only an image (screenshot to clipboard, Copy Image) | `<time>.png` |
 | files copied in Finder | nothing yet, you get a message |
 | empty clipboard | nothing, you get a message |
 
-Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg` as found. Only formats that most Markdown viewers can't show (TIFF, HEIC and similar) are converted to `png`. An image-only clipboard is always saved as `<time>.png`. When the original file name is known and meaningful (RTFD attachment, local `file://` image), it is kept: `img-01-Graf-tržeb-Q3.png`. Spaces become `-`, `/ : \ ? * " < > | ( ) [ ] # %` are dropped, the name is cut to 60 characters. Meaningless names (`clip_image001`, `image2`, `Pasted Graphic 2`, numbers only, UUIDs and hashes) and `data:` images get plain `img-01.<ext>`. The alt text in Markdown is unchanged.
+Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or `svg` as found. Only formats that most Markdown viewers can't show (TIFF, HEIC and similar) are converted to `png`. An image-only clipboard is always saved as `<time>.png`. When the original file name is known and meaningful (RTFD attachment, local `file://` image, the last part of a web address without `?...`), it is kept: `img-01-Graf-tržeb-Q3.png`. Spaces become `-`, `/ : \ ? * " < > | ( ) [ ] # %` are dropped, the name is cut to 60 characters. Meaningless names (`clip_image001`, `image2`, `Pasted Graphic 2`, numbers only, UUIDs and hashes, CDN hashes like `3f9a…-1200x800`) and `data:` images get plain `img-01.<ext>`. The alt text in Markdown is unchanged. The same web image used twice on a page is saved once.
 
-HTML that points to a local image on your Mac (`file://`, which Word does) gets that image copied into the folder. Nothing is downloaded from the internet: images behind `https://` stay links.
+HTML that points to a local image on your Mac (`file://`, which Word does) gets that image copied into the folder. Images behind `https://` (and `http://`) are downloaded when you click, with these rules:
 
-After writing, the app reads the file back and compares it with what it meant to write. The icon shows the result for two seconds: a check mark when saved, a warning triangle when not. If you allow notifications, you also get the file name and the number of characters.
+- Only a plain `GET` over HTTPS. `http://` addresses are fetched as `https://`, as browsers do on secure pages; a site that has no HTTPS keeps the link. No cookies, no saved logins, no cache, nothing is kept between saves.
+- Addresses on your Mac or local network (`localhost`, `127.x`, `10.x`, `192.168.x`, `172.16–31.x`, `169.254.x`, `*.local`, IPv6 local ranges) and addresses with a user name or password are never contacted, not even after a redirect. At most 5 redirects.
+- At most 20 MB per image, 200 MB and 200 images per save, 20 seconds per image and 60 seconds for the whole save. Whatever doesn't fit stays a link.
+- The bytes must really be an image (PNG, JPEG, GIF, WebP by their first bytes; SVG only when the server says SVG and the file starts like one; HEIC, AVIF and similar are converted to `png`). A login page or an error page is never saved as an image. The extension comes from the real format, not from the address.
+- An image that fails never stops the text: it stays a `![](https://...)` link and the notification says how many.
 
-The app makes no network connections and collects nothing.
+While images download, the icon shows an arrow; the menu bar stays responsive; a second click during that time only beeps.
+
+After writing, the app reads the file back and compares it with what it meant to write. The icon shows the result for two seconds: a check mark when saved, a warning triangle when not. If you allow notifications, you also get the file name, the number of characters and images, and how many web images stayed links.
+
+The app connects only to the image addresses in what you copied, only when you click, and collects nothing.
 
 ## Using the app
 
