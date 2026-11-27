@@ -61,7 +61,7 @@ Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or 
 HTML that points to a local image on your Mac (`file://`, which Word does) gets that image copied into the folder. Images behind `https://` (and `http://`) are downloaded when you click, with these rules:
 
 - Only a plain `GET` over HTTPS. `http://` addresses are fetched as `https://`, as browsers do on secure pages; a site that has no HTTPS keeps the link. No cookies, no saved logins, no cache, nothing is kept between saves.
-- Addresses on your Mac or local network (`localhost`, `127.x`, `10.x`, `192.168.x`, `172.16–31.x`, `169.254.x`, `*.local`, IPv6 local ranges) and addresses with a user name or password are never contacted, not even after a redirect. At most 5 redirects.
+- Addresses written as a local IP (`127.x`, `10.x`, `192.168.x`, `172.16–31.x`, `169.254.x`, IPv6 local ranges, and any IP in octal, hex or shortened form), local names (`localhost`, `*.local`, `*.internal`) and addresses with a user name or password are never contacted, not even after a redirect; a public name whose DNS points to a local IP is not caught. At most 5 redirects.
 - At most 20 MB per image, 200 MB and 200 images per save, 20 seconds per image and 60 seconds for the whole save. Whatever doesn't fit stays a link.
 - The bytes must really be an image (PNG, JPEG, GIF, WebP by their first bytes; SVG only when the server says SVG and the file starts like one; HEIC, AVIF and similar are converted to `png`). A login page or an error page is never saved as an image. The extension comes from the real format, not from the address.
 - An image that fails never stops the text: it stays a `![](https://...)` link and the notification says how many.
