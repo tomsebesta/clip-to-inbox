@@ -46,6 +46,25 @@ public enum Images {
         return nil
     }
 
+    /// Bytes from the web: accepted only when they really are an image.
+    /// Known formats by magic bytes; SVG only when the server says so and it starts like SVG;
+    /// other formats ImageIO reads (HEIC, AVIF, TIFF...) become PNG, up to `maxPixels`.
+    static func prepareDownloaded(_ d: Data, mimeType: String?, maxPixels: Int) -> (data: Data, ext: String)? {
+        if d.isEmpty { return nil }
+        if let ext = sniffExtension(d) { return (d, ext) }
+        if mimeType == "image/svg+xml" {
+            let head = String(decoding: d.prefix(1024), as: UTF8.self).lowercased()
+            return head.contains("<svg") ? (d, "svg") : nil
+        }
+        guard let source = CGImageSourceCreateWithData(d as CFData, nil),
+              let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let w = props[kCGImagePropertyPixelWidth] as? Int, let h = props[kCGImagePropertyPixelHeight] as? Int,
+              w > 0, h > 0, w <= maxPixels / h
+        else { return nil }
+        guard let png = pngData(from: d) else { return nil }
+        return (png, "png")
+    }
+
     /// Decodes a data: URI. Returns the bytes and the MIME type.
     static func decodeDataURI(_ uri: String) -> (data: Data, mimeType: String)? {
         guard uri.lowercased().hasPrefix("data:"), let comma = uri.firstIndex(of: ",") else { return nil }
@@ -94,7 +113,9 @@ public enum Images {
 
     /// Names that carry no information: Word clip_image001, image2, Pasted Graphic 3, numbers, UUIDs, hashes.
     static func isNonsenseName(_ stem: String) -> Bool {
-        let patterns = [#"^clip_image\d+$"#, #"^image\d*$"#, #"^pasted graphic( \d+)?$"#, #"^[\d\s._-]+$"#]
+        let patterns = [#"^clip_image\d+$"#, #"^image\d*$"#, #"^pasted graphic( \d+)?$"#, #"^[\d\s._-]+$"#,
+                        // CDN names: a hash with the size behind it, e.g. 3f9a...e1-1200x800
+                        #"^[0-9a-f]{16,}[-_]\d+x\d+$"#]
         for p in patterns where stem.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil { return true }
         let compact = stem.filter { $0 != "-" && $0 != "_" && !$0.isWhitespace }
         if compact.count >= 16, compact.allSatisfy({ $0.isHexDigit }) { return true }
