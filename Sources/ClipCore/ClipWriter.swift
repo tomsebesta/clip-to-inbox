@@ -49,9 +49,16 @@ public enum ClipWriter {
             case .bundle(let md, let images):
                 let dir = folder.appendingPathComponent(base, isDirectory: true)
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
-                try writeNew(Data(md.utf8), to: dir.appendingPathComponent("text.md"))
-                for image in images {
-                    try writeNew(image.data, to: dir.appendingPathComponent(image.fileName))
+                do {
+                    try writeNew(Data(md.utf8), to: dir.appendingPathComponent("text.md"))
+                    for image in images {
+                        try writeNew(image.data, to: dir.appendingPathComponent(image.fileName))
+                    }
+                } catch {
+                    // Remove only what this attempt created: the folder is new (createDirectory
+                    // fails if it already exists), so everything in it is ours.
+                    try? FileManager.default.removeItem(at: dir)
+                    throw error
                 }
                 return .saved(url: dir, kind: .folder, characters: md.count, images: images.count)
 
@@ -99,8 +106,9 @@ public enum ClipWriter {
     /// and compares it byte for byte.
     static func writeNew(_ data: Data, to url: URL) throws {
         try data.write(to: url, options: .withoutOverwriting)
-        let back = try Data(contentsOf: url)
+        let back = try? Data(contentsOf: url)
         guard back == data else {
+            try? FileManager.default.removeItem(at: url) // our own file, created just above
             throw NSError(domain: "ClipWriter", code: 1, userInfo: [
                 NSLocalizedDescriptionKey: "Check failed: \(url.lastPathComponent) differs from the clipboard",
             ])

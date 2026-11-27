@@ -240,6 +240,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
 let arguments = Array(CommandLine.arguments.dropFirst())
 
+func printHelp(to handle: FileHandle) {
+    let text = """
+    \(AppInfo.name): saves the clipboard as a Markdown file.
+    Run without arguments to start the menu bar app.
+      --save            save the clipboard once and exit
+      --folder          print the target folder
+      --enable-login    launch at login
+      --disable-login   don't launch at login
+      --login-status    print the launch-at-login state
+      --version
+    Set the folder: defaults write \(Bundle.main.bundleIdentifier ?? "<bundle id>") folder <path>
+
+    """
+    handle.write(Data(text.utf8))
+}
+
 func runCommandLine(_ args: [String]) -> Int32? {
     guard let first = args.first else { return nil }
     switch first {
@@ -276,20 +292,16 @@ func runCommandLine(_ args: [String]) -> Int32? {
         print("\(AppInfo.name) \(AppInfo.version)")
         return 0
     case "--help", "-h":
-        print("""
-        \(AppInfo.name): saves the clipboard as a Markdown file.
-        Run without arguments to start the menu bar app.
-          --save            save the clipboard once and exit
-          --folder          print the target folder
-          --enable-login    launch at login
-          --disable-login   don't launch at login
-          --login-status    print the launch-at-login state
-          --version
-        Set the folder: defaults write \(Bundle.main.bundleIdentifier ?? "<bundle id>") folder <path>
-        """)
+        printHelp(to: FileHandle.standardOutput)
         return 0
     default:
-        // Finder and launchd may pass arguments such as -psn_...; ignore anything unknown.
+        // Finder and launchd may pass arguments such as -psn_...; ignore those.
+        if first.hasPrefix("-psn") { return nil }
+        if first.hasPrefix("--") {
+            FileHandle.standardError.write(Data("Unknown option: \(first)\n".utf8))
+            printHelp(to: FileHandle.standardError)
+            return 2
+        }
         return nil
     }
 }
