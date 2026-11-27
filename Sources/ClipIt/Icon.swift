@@ -27,7 +27,13 @@ enum Icon {
             // palm
             p.appendOval(in: NSRect(x: 2.4 * k, y: 8.0 * k, width: 7.4 * k, height: 7.6 * k))
             p.windingRule = .nonZero
-            p.fill()
+            p.fill(); p.removeAllPoints()
+            // stub of the hand: short knuckle pointing down-left from the palm
+            p.move(to: P(4.4, 13.6))
+            p.line(to: P(2.9, 15.6))
+            p.lineWidth = 3.0 * k
+            p.lineCapStyle = .round
+            p.stroke()
             return true
         }
         img.isTemplate = true

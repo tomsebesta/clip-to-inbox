@@ -67,7 +67,7 @@ The app makes no network connections and collects nothing.
 ## Using the app
 
 - **Click** the icon: save the clipboard.
-- **Right-click** (or Control-click): Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Launch at Login · About ClipItTo · Quit.
+- **Right-click** (or Control-click): the tagline (gray, not clickable) · Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Launch at Login · About ClipItTo · Quit.
 
 The default folder is `~/Downloads`. The first time the app writes there, macOS asks whether it may access the folder.
 

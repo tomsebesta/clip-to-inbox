@@ -70,7 +70,7 @@ Images keep their original format, so `<ext>` is `jpg`, `png`, `gif`, `webp` or 
 ## 6. Explain it to the user
 
 - **Click** the icon: save the clipboard as a file in the folder.
-- **Right-click**: menu with Save Clipboard, Open Folder, Change Folder…, an info line "Saving to: <folder name>" (gray, not clickable), Launch at Login, About <APP_NAME>, Quit.
+- **Right-click**: menu with the tagline from APP_TAGLINE at the top (gray italic, not clickable, then a separator), Save Clipboard, Open Folder, Change Folder…, an info line "Saving to: <folder name>" (gray, not clickable), Launch at Login, About <APP_NAME>, Quit.
 - Check mark = saved and verified. Warning triangle = nothing saved (empty clipboard, copied files) or an error; with notifications allowed, the reason is shown.
 - After every rebuild, macOS asks for folder access again. That is normal for apps built at home.
 

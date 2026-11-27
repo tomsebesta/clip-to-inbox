@@ -122,6 +122,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(mi)
             return mi
         }
+        if let tagline = AppInfo.tagline, !tagline.isEmpty {
+            let t = add(tagline, nil)
+            t.isEnabled = false
+            t.attributedTitle = NSAttributedString(string: tagline, attributes: [
+                .foregroundColor: NSColor.secondaryLabelColor,
+                .font: NSFontManager.shared.convert(NSFont.menuFont(ofSize: 0), toHaveTrait: .italicFontMask),
+            ])
+            menu.addItem(.separator())
+        }
         _ = add("Save Clipboard", #selector(save))
         _ = add("Open Folder", #selector(openFolder))
         _ = add("Change Folder…", #selector(changeFolder))
