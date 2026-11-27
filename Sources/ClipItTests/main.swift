@@ -820,10 +820,12 @@ test("16i Never contacted: this Mac, the local network, credentials in the URL, 
     check(!FakeWeb.requests.contains { $0.url?.user != nil }, "credentials sent")
 
     for host in ["localhost", "LOCALHOST.", "127.1.2.3", "0.0.0.0", "172.16.0.1", "172.31.255.1", "192.168.0.10", "100.64.0.1",
-                 "fe80::1", "fd00::1", "::ffff:127.0.0.1", "nas.local", "0x7f000001", "017700000001"] {
+                 "fe80::1", "fd00::1", "::ffff:127.0.0.1", "nas.local", "0x7f000001", "017700000001",
+                 // other inet_aton spellings: octal, hex, fewer than four parts
+                 "012.0.0.1", "0300.0250.0.1", "010.1", "0x0a.0.0.1", "127.1", "2130706433", "08.8.8.8", "1.2.3"] {
         check(WebImageFetcher.isBlockedHost(host), "\(host) should be blocked")
     }
-    for host in ["example.com", "8.8.8.8", "172.32.0.1", "1e100.net", "cdn.example.org", "2001:db8::1"] {
+    for host in ["example.com", "8.8.8.8", "93.184.216.34", "172.32.0.1", "1e100.net", "cdn.example.org", "2001:db8::1", "0.example.com"] {
         check(!WebImageFetcher.isBlockedHost(host), "\(host) should be allowed")
     }
 }
