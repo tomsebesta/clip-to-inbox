@@ -41,7 +41,7 @@ enum LoginItem {
         case .enabled: return "enabled"
         case .requiresApproval: return "waiting for approval in System Settings > General > Login Items"
         case .notRegistered: return "disabled"
-        case .notFound: return "not found (run the app from its .app bundle)"
+        case .notFound: return "disabled (not registered yet)"
         @unknown default: return "unknown"
         }
     }
