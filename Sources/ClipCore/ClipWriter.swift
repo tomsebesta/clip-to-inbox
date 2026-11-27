@@ -5,19 +5,25 @@ public enum SaveResult: Equatable {
     public enum Nothing: Equatable { case empty, files(count: Int) }
 
     /// Written and read back identical. `characters` counts what a person sees
-    /// as characters (grapheme clusters); 0 for an image.
-    case saved(url: URL, kind: Kind, characters: Int, images: Int)
+    /// as characters (grapheme clusters); 0 for an image. `notDownloaded`: web images
+    /// that stayed https:// links (failed, too big, not an image, over a limit).
+    case saved(url: URL, kind: Kind, characters: Int, images: Int, notDownloaded: Int)
     case nothing(Nothing)
     case failed(String)
 }
 
 public enum ClipWriter {
     /// Reads `pasteboard` and writes the result into `folder`.
-    public static func save(from pasteboard: NSPasteboard, to folder: URL, date: Date = Date()) -> SaveResult {
-        save(ClipReader.read(pasteboard), to: folder, date: date)
+    /// Blocks while web images download: call it off the main thread in an app.
+    public static func save(from pasteboard: NSPasteboard, to folder: URL, date: Date = Date(),
+                            fetcher: ImageFetching = WebImageFetcher()) -> SaveResult {
+        save(ClipReader.read(pasteboard), to: folder, date: date, fetcher: fetcher)
     }
 
-    public static func save(_ payload: ClipPayload, to folder: URL, date: Date = Date()) -> SaveResult {
+    /// Writes `payload`. For `.webPage` it first downloads the images with `fetcher`
+    /// (blocking); an image that fails stays a link and never stops the text from being saved.
+    public static func save(_ payload: ClipPayload, to folder: URL, date: Date = Date(),
+                            fetcher: ImageFetching = WebImageFetcher()) -> SaveResult {
         switch payload {
         case .empty:
             return .nothing(.empty)
@@ -31,6 +37,16 @@ public enum ClipWriter {
         guard FileManager.default.fileExists(atPath: folder.path, isDirectory: &isDir), isDir.boolValue else {
             return .failed("Folder not found: \(folder.path)")
         }
+        var payload = payload
+        var notDownloaded = 0
+        if case .webPage(let html) = payload {
+            let conversion = ClipReader.convertHTML(html, fetcher: fetcher)
+            notDownloaded = conversion.remoteImages
+            payload = conversion.images.isEmpty
+                ? .markdown(conversion.markdown)
+                : .bundle(markdown: conversion.markdown, images: conversion.images)
+        }
+        // After downloading, which can take a while: the name must be free now.
         let base = uniqueBaseName(in: folder, base: baseName(for: date))
 
         do {
@@ -38,13 +54,13 @@ public enum ClipWriter {
             case .text(let data):
                 let url = folder.appendingPathComponent(base + ".md")
                 try writeNew(data, to: url)
-                return .saved(url: url, kind: .text, characters: characterCount(data), images: 0)
+                return .saved(url: url, kind: .text, characters: characterCount(data), images: 0, notDownloaded: 0)
 
             case .markdown(let md):
                 let data = Data(md.utf8)
                 let url = folder.appendingPathComponent(base + ".md")
                 try writeNew(data, to: url)
-                return .saved(url: url, kind: .markdown, characters: md.count, images: 0)
+                return .saved(url: url, kind: .markdown, characters: md.count, images: 0, notDownloaded: notDownloaded)
 
             case .bundle(let md, let images):
                 let dir = folder.appendingPathComponent(base, isDirectory: true)
@@ -60,14 +76,14 @@ public enum ClipWriter {
                     try? FileManager.default.removeItem(at: dir)
                     throw error
                 }
-                return .saved(url: dir, kind: .folder, characters: md.count, images: images.count)
+                return .saved(url: dir, kind: .folder, characters: md.count, images: images.count, notDownloaded: notDownloaded)
 
             case .image(let data):
                 let url = folder.appendingPathComponent(base + ".png")
                 try writeNew(data, to: url)
-                return .saved(url: url, kind: .image, characters: 0, images: 1)
+                return .saved(url: url, kind: .image, characters: 0, images: 1, notDownloaded: 0)
 
-            case .empty, .files:
+            case .empty, .files, .webPage:
                 return .nothing(.empty) // handled above
             }
         } catch {

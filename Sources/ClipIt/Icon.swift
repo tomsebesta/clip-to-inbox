@@ -42,6 +42,7 @@ enum Icon {
 
     static let success = symbol("checkmark.circle", description: "Saved")
     static let failure = symbol("exclamationmark.triangle", description: "Not saved")
+    static let busy = symbol("arrow.down.circle", description: "Downloading images")
 
     private static func symbol(_ name: String, description: String) -> NSImage {
         let img = NSImage(systemSymbolName: name, accessibilityDescription: description) ?? idle

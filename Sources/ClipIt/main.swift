@@ -77,11 +77,15 @@ func describe(_ result: SaveResult) -> (ok: Bool, title: String, body: String) {
     numbers.numberStyle = .decimal
     func count(_ n: Int) -> String { numbers.string(from: NSNumber(value: n)) ?? "\(n)" }
     switch result {
-    case .saved(let url, let kind, let characters, let images):
+    case .saved(let url, let kind, let characters, let images, let notDownloaded):
         let name = url.lastPathComponent + (kind == .folder ? "/" : "")
         var parts: [String] = []
         if kind != .image { parts.append("\(count(characters)) characters") }
-        if images > 0 { parts.append(images == 1 ? "1 image" : "\(images) images") }
+        if images > 0 { parts.append(images == 1 ? "1 image" : "\(count(images)) images") }
+        if notDownloaded > 0 {
+            parts.append(notDownloaded == 1 ? "1 image not downloaded, kept as a link"
+                                            : "\(count(notDownloaded)) images not downloaded, kept as links")
+        }
         return (true, "Saved \(name)", parts.joined(separator: ", "))
     case .nothing(.empty):
         return (false, "Nothing to save", "The clipboard is empty.")
@@ -95,6 +99,8 @@ func describe(_ result: SaveResult) -> (ok: Bool, title: String, body: String) {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var item: NSStatusItem!
     private var resetIcon: DispatchWorkItem?
+    /// A save is running (web images can take up to a minute). Clicks wait for it.
+    private var busy = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -154,11 +160,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func save() {
-        let result = ClipWriter.save(from: .general, to: Settings.folder)
-        let info = describe(result)
-        flash(info.ok ? Icon.success : Icon.failure)
-        item.button?.toolTip = info.title + (info.body.isEmpty ? "" : " (\(info.body))")
-        Notifier.post(title: info.title, body: info.body)
+        guard !busy else { NSSound.beep(); return }
+        // The clipboard is read now, on the main thread; downloading and writing happen
+        // in the background so the menu bar never freezes.
+        let payload = ClipReader.read(.general)
+        let folder = Settings.folder
+        let date = Date()
+        busy = true
+        if case .webPage = payload {
+            resetIcon?.cancel()
+            item.button?.image = Icon.busy
+            item.button?.toolTip = "\(AppInfo.name): downloading images…"
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = ClipWriter.save(payload, to: folder, date: date)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.busy = false
+                let info = describe(result)
+                self.flash(info.ok ? Icon.success : Icon.failure)
+                self.item.button?.toolTip = info.title + (info.body.isEmpty ? "" : " (\(info.body))")
+                Notifier.post(title: info.title, body: info.body)
+            }
+        }
     }
 
     private func flash(_ image: NSImage) {

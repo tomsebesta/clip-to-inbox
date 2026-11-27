@@ -65,12 +65,12 @@ func decodable(_ d: Data) -> Bool {
 }
 
 func savedURL(_ r: SaveResult) -> URL? {
-    if case .saved(let url, _, _, _) = r { return url }
+    if case .saved(let url, _, _, _, _) = r { return url }
     return nil
 }
 
 func savedKind(_ r: SaveResult) -> SaveResult.Kind? {
-    if case .saved(_, let kind, _, _) = r { return kind }
+    if case .saved(_, let kind, _, _, _) = r { return kind }
     return nil
 }
 
@@ -106,7 +106,7 @@ test("1  300k+ characters with diacritics, emoji, table, code, CRLF and LF: byte
     check(savedKind(result) == .text, "kind \(String(describing: savedKind(result)))")
     let back = try Data(contentsOf: url)
     check(back == data, "bytes differ: \(back.count) vs \(data.count)")
-    if case .saved(_, _, let chars, _) = result { check(chars == text.count, "characters \(chars) vs \(text.count)") }
+    if case .saved(_, _, let chars, _, _) = result { check(chars == text.count, "characters \(chars) vs \(text.count)") }
 }
 
 // MARK: - 2. Markdown as plain text + HTML without images
@@ -165,13 +165,14 @@ test("3  HTML with data: PNG in the middle: folder, text.md, img-01.png in place
 
 // MARK: - 4. HTML with only a remote image
 
-test("4  HTML with only an https image: .md with ![](https://...), no folder") { pb, dir in
+test("4  HTML with only an https image that can't be downloaded: .md with ![](https://...), no folder") { pb, dir in
     let html = "<p>Text <b>tučně</b>.</p><img src=\"https://example.com/a.png\" alt=\"\"><p>Konec.</p>"
     pb.declareTypes([.html, .string], owner: nil)
     pb.setData(Data(html.utf8), forType: .html)
     pb.setData(Data("Text tučně.\nKonec.".utf8), forType: .string)
 
-    let result = ClipWriter.save(from: pb, to: dir, date: fixedDate)
+    // Nothing is downloaded here: NoImageFetching. Web downloads are tested in 16 with a fake server.
+    let result = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: NoImageFetching())
     guard let url = savedURL(result) else { check(false, "not saved: \(result)"); return }
     check(savedKind(result) == .markdown, "kind")
     check(contents(dir) == [base + ".md"], "folder: \(contents(dir))")
@@ -526,6 +527,352 @@ test("15f Forbidden characters removed, 60 char limit, Screenshot name kept") { 
     let long = String(repeating: "ž", count: 80) + ".png"
     check(Images.fileName(index: 1, ext: "png", original: long) == "img-01-" + String(repeating: "ž", count: 60) + ".png", "long")
     check(Images.fileName(index: 1, ext: "png", original: "Snímek obrazovky 2026-01-31 v 14.25.01.png") == "img-01-Snímek-obrazovky-2026-01-31-v-14.25.01.png", "screenshot \(Images.fileName(index: 1, ext: "png", original: "Snímek obrazovky 2026-01-31 v 14.25.01.png"))")
+}
+
+// MARK: - 16. Images from the web (fake server, no internet)
+
+/// Answers every http(s) request instead of the network. Unknown addresses get 404.
+final class FakeWeb: URLProtocol {
+    enum Reply {
+        case ok(Data, contentType: String?)
+        case status(Int)
+        case hang
+        case redirect(String)
+        /// `megabytes` of zeros in 256 KB chunks, without Content-Length.
+        case stream(megabytes: Int)
+        /// Says Content-Length is huge, sends a few bytes.
+        case declaresSize(Int)
+    }
+
+    private static let lock = NSLock()
+    private static var routes: [String: Reply] = [:]
+    private static var log: [URLRequest] = []
+    private var stopped = false
+
+    static func reset(_ newRoutes: [String: Reply]) {
+        lock.lock(); routes = newRoutes; log = []; lock.unlock()
+    }
+    static var requests: [URLRequest] { lock.lock(); defer { lock.unlock() }; return log }
+
+    override class func canInit(with request: URLRequest) -> Bool {
+        let scheme = request.url?.scheme?.lowercased()
+        return scheme == "http" || scheme == "https"
+    }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        let url = request.url!
+        Self.lock.lock()
+        Self.log.append(request)
+        let reply = Self.routes[url.absoluteString] ?? .status(404)
+        Self.lock.unlock()
+
+        func respond(_ code: Int, _ headers: [String: String]) {
+            let r = HTTPURLResponse(url: url, statusCode: code, httpVersion: "HTTP/1.1", headerFields: headers)!
+            client?.urlProtocol(self, didReceive: r, cacheStoragePolicy: .notAllowed)
+        }
+        switch reply {
+        case .ok(let data, let type):
+            var h = ["Content-Length": "\(data.count)"]
+            if let type { h["Content-Type"] = type }
+            respond(200, h)
+            client?.urlProtocol(self, didLoad: data)
+            client?.urlProtocolDidFinishLoading(self)
+        case .status(let code):
+            respond(code, ["Content-Type": "text/html"])
+            client?.urlProtocol(self, didLoad: Data("<h1>Not found</h1>".utf8))
+            client?.urlProtocolDidFinishLoading(self)
+        case .hang:
+            break // never answers; the fetcher must give up
+        case .redirect(let to):
+            let r = HTTPURLResponse(url: url, statusCode: 302, httpVersion: "HTTP/1.1", headerFields: ["Location": to])!
+            client?.urlProtocol(self, wasRedirectedTo: URLRequest(url: URL(string: to)!), redirectResponse: r)
+        case .stream(let mb):
+            respond(200, ["Content-Type": "image/png"])
+            DispatchQueue.global().async {
+                let chunk = Data(count: 256 * 1024)
+                for _ in 0..<(mb * 4) {
+                    if self.stopped { return }
+                    self.client?.urlProtocol(self, didLoad: chunk)
+                }
+                if !self.stopped { self.client?.urlProtocolDidFinishLoading(self) }
+            }
+        case .declaresSize(let size):
+            respond(200, ["Content-Type": "image/png", "Content-Length": "\(size)"])
+            client?.urlProtocol(self, didLoad: makePNG())
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    override func stopLoading() { stopped = true }
+}
+
+func fakeFetcher(_ change: (inout WebImageFetcher.Limits) -> Void = { _ in }) -> WebImageFetcher {
+    var limits = WebImageFetcher.Limits()
+    limits.timeoutPerImage = 1
+    limits.totalTimeout = 8
+    change(&limits)
+    return WebImageFetcher(limits: limits, protocolClasses: [FakeWeb.self])
+}
+
+func putHTML(_ html: String, _ pb: NSPasteboard) {
+    pb.declareTypes([.html, .string], owner: nil)
+    pb.setData(Data(html.utf8), forType: .html)
+    pb.setData(Data("plain".utf8), forType: .string)
+}
+
+func notDownloaded(_ r: SaveResult) -> Int? {
+    if case .saved(_, _, _, _, let n) = r { return n }
+    return nil
+}
+
+func readMD(_ r: SaveResult) -> String {
+    guard let url = savedURL(r) else { return "" }
+    let file = savedKind(r) == .folder ? url.appendingPathComponent("text.md") : url
+    return (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+}
+
+/// Minimal valid file headers; enough for the magic-byte check.
+let fakeJPEG = Data([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01])
+let fakeWEBP = Data("RIFF".utf8) + Data([0x1A, 0, 0, 0]) + Data("WEBPVP8 ".utf8) + Data(count: 18)
+
+test("16a Web images: downloaded in place, names from the URL, format by bytes, plain GET without cookies") { pb, dir in
+    let png = makePNG()
+    FakeWeb.reset([
+        "https://example.com/photos/Mountain%20view.png?w=800&h=600": .ok(png, contentType: "image/png"),
+        "https://cdn.example.org/b/0123456789abcdef0123456789abcdef-1200x800.jpg": .ok(fakeWEBP, contentType: "image/webp"),
+        "https://example.com/team.jpg": .ok(fakeJPEG, contentType: "image/jpeg"),
+    ])
+    putHTML("""
+    <h1>Article</h1><p>One <img alt="view" src="https://example.com/photos/Mountain%20view.png?w=800&amp;h=600"></p>
+    <p>Two <img src="https://cdn.example.org/b/0123456789abcdef0123456789abcdef-1200x800.jpg"></p>
+    <p>Three <img alt="team" src="//example.com/team.jpg"></p>
+    """, pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    check(savedKind(r) == .folder, "kind \(r)")
+    check(notDownloaded(r) == 0, "notDownloaded \(r)")
+    check(contents(url) == ["img-01-Mountain-view.png", "img-02.webp", "img-03-team.jpg", "text.md"], "files \(contents(url))")
+    check(try Data(contentsOf: url.appendingPathComponent("img-01-Mountain-view.png")) == png, "png bytes")
+    check(decodable(try Data(contentsOf: url.appendingPathComponent("img-01-Mountain-view.png"))), "png not decodable")
+    let md = readMD(r)
+    check(md == "# Article\n\nOne ![view](img-01-Mountain-view.png)\n\nTwo ![](img-02.webp)\n\nThree ![team](img-03-team.jpg)\n", "md \(md.debugDescription)")
+    let reqs = FakeWeb.requests
+    check(reqs.count == 3, "requests \(reqs.count)")
+    for q in reqs {
+        check(q.httpMethod == "GET", "method \(String(describing: q.httpMethod))")
+        check(q.value(forHTTPHeaderField: "Cookie") == nil, "cookie sent")
+        check(q.value(forHTTPHeaderField: "Authorization") == nil, "auth sent")
+        check(q.httpBody == nil, "body sent")
+    }
+}
+
+test("16b 404 and server error: link stays, the rest is saved, count reported") { pb, dir in
+    FakeWeb.reset(["https://example.com/ok.png": .ok(makePNG(), contentType: "image/png"),
+                   "https://example.com/err.png": .status(500)])
+    putHTML("<p>A <img src=\"https://example.com/ok.png\"> B <img src=\"https://example.com/missing.png\"> C <img src=\"https://example.com/err.png\"></p>", pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    check(contents(url) == ["img-01-ok.png", "text.md"], "files \(contents(url))")
+    check(notDownloaded(r) == 2, "notDownloaded \(r)")
+    check(readMD(r) == "A ![](img-01-ok.png) B ![](https://example.com/missing.png) C ![](https://example.com/err.png)\n", "md \(readMD(r).debugDescription)")
+}
+
+test("16c All images fail: plain .md with the links, no folder") { pb, dir in
+    FakeWeb.reset([:])
+    putHTML("<p>Text</p><img src=\"https://example.com/a.png\"><img src=\"http://example.com/b.png\">", pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    check(savedKind(r) == .markdown, "kind \(r)")
+    check(contents(dir) == [base + ".md"], "folder \(contents(dir))")
+    check(notDownloaded(r) == 2, "notDownloaded \(r)")
+    check(readMD(r) == "Text\n\n![](https://example.com/a.png)![](http://example.com/b.png)\n", "md \(readMD(r).debugDescription)")
+    // http:// is asked for over https://
+    check(FakeWeb.requests.compactMap { $0.url?.absoluteString }.sorted() == ["https://example.com/a.png", "https://example.com/b.png"],
+          "requests \(FakeWeb.requests.map { $0.url!.absoluteString })")
+}
+
+test("16d Timeout: a server that never answers costs one timeout, text is saved") { pb, dir in
+    FakeWeb.reset(["https://slow.example.com/a.png": .hang,
+                   "https://example.com/ok.png": .ok(makePNG(), contentType: "image/png")])
+    putHTML("<p>X <img src=\"https://slow.example.com/a.png\"> <img src=\"https://example.com/ok.png\"></p>", pb)
+    let start = Date()
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher { $0.timeoutPerImage = 0.5 })
+    let seconds = Date().timeIntervalSince(start)
+    check(seconds < 3, "took \(seconds) s")
+    check(notDownloaded(r) == 1, "notDownloaded \(r)")
+    check(readMD(r) == "X ![](https://slow.example.com/a.png) ![](img-01-ok.png)\n", "md \(readMD(r).debugDescription)")
+}
+
+test("16e Total timeout: whatever is not done stays a link") { pb, dir in
+    var routes: [String: FakeWeb.Reply] = [:]
+    var html = ""
+    for i in 1...4 { routes["https://example.com/h\(i).png"] = .hang; html += "<img src=\"https://example.com/h\(i).png\">" }
+    FakeWeb.reset(routes)
+    putHTML("<p>T</p>" + html, pb)
+    let start = Date()
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher { $0.timeoutPerImage = 30; $0.totalTimeout = 0.7 })
+    let seconds = Date().timeIntervalSince(start)
+    check(seconds < 3, "took \(seconds) s")
+    check(savedKind(r) == .markdown && notDownloaded(r) == 4, "result \(r)")
+}
+
+test("16f Not an image: HTML page, JSON, fake PNG and SVG without <svg> stay links; octet-stream PNG is saved") { pb, dir in
+    FakeWeb.reset([
+        "https://example.com/page.png": .ok(Data("<html>login</html>".utf8), contentType: "text/html"),
+        "https://example.com/data.png": .ok(Data("{}".utf8), contentType: "application/json"),
+        "https://example.com/liar.png": .ok(Data("not really a png".utf8), contentType: "image/png"),
+        "https://example.com/bad.svg": .ok(Data("<html><script>x</script></html>".utf8), contentType: "image/svg+xml"),
+        "https://example.com/empty.png": .ok(Data(), contentType: "image/png"),
+        "https://example.com/blob": .ok(makePNG(), contentType: "application/octet-stream"),
+        "https://example.com/logo.svg": .ok(Data("<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8), contentType: "image/svg+xml"),
+    ])
+    putHTML(["page.png", "data.png", "liar.png", "bad.svg", "empty.png", "blob", "logo.svg"]
+        .map { "<img src=\"https://example.com/\($0)\">" }.joined(), pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    check(contents(url) == ["img-01-blob.png", "img-02-logo.svg", "text.md"], "files \(contents(url))")
+    check(notDownloaded(r) == 5, "notDownloaded \(r)")
+}
+
+test("16g Limits: one image too big (streamed or declared), total too big, too many images") { pb, dir in
+    FakeWeb.reset(["https://example.com/huge.png": .stream(megabytes: 3),
+                   "https://example.com/declared.png": .declaresSize(50_000_000),
+                   "https://example.com/ok.png": .ok(makePNG(), contentType: "image/png")])
+    putHTML("<img src=\"https://example.com/huge.png\"><img src=\"https://example.com/declared.png\"><img src=\"https://example.com/ok.png\">", pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher { $0.maxImageBytes = 1024 * 1024 })
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    check(contents(url) == ["img-01-ok.png", "text.md"], "files \(contents(url))")
+    check(notDownloaded(r) == 2, "notDownloaded \(r)")
+
+    // Total: three 1 MB streams against a 1.5 MB budget, at most one fits.
+    let sub = dir.appendingPathComponent("total", isDirectory: true)
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: false)
+    FakeWeb.reset(["https://example.com/1.png": .stream(megabytes: 1), "https://example.com/2.png": .stream(megabytes: 1),
+                   "https://example.com/3.png": .stream(megabytes: 1)])
+    pb.clearContents()
+    putHTML("<p>T</p><img src=\"https://example.com/1.png\"><img src=\"https://example.com/2.png\"><img src=\"https://example.com/3.png\">", pb)
+    let r2 = ClipWriter.save(from: pb, to: sub, date: fixedDate,
+                             fetcher: fakeFetcher { $0.maxImageBytes = 2 * 1024 * 1024; $0.maxTotalBytes = 1536 * 1024 })
+    if case .saved(_, _, _, let images, let missing) = r2 {
+        check(images <= 1 && images + missing == 3, "images \(images), missing \(missing)")
+    } else { check(false, "not saved: \(r2)") }
+
+    // Count: only the first maxImages are downloaded.
+    let sub2 = dir.appendingPathComponent("count", isDirectory: true)
+    try FileManager.default.createDirectory(at: sub2, withIntermediateDirectories: false)
+    var routes: [String: FakeWeb.Reply] = [:]
+    var html = ""
+    for i in 1...5 { routes["https://example.com/p\(i).png"] = .ok(makePNG(), contentType: "image/png"); html += "<img src=\"https://example.com/p\(i).png\">" }
+    FakeWeb.reset(routes)
+    pb.clearContents()
+    putHTML(html, pb)
+    let r3 = ClipWriter.save(from: pb, to: sub2, date: fixedDate, fetcher: fakeFetcher { $0.maxImages = 2 })
+    guard let url3 = savedURL(r3) else { check(false, "not saved: \(r3)"); return }
+    check(contents(url3) == ["img-01-p1.png", "img-02-p2.png", "text.md"], "files \(contents(url3))")
+    check(notDownloaded(r3) == 3 && FakeWeb.requests.count == 2, "result \(r3), requests \(FakeWeb.requests.count)")
+}
+
+test("16h Dangerous names from the URL stay inside the folder") { pb, dir in
+    let png = makePNG()
+    let urls = ["https://example.com/..%2F..%2Fevil%20name%3F.png?x=../../y#frag",
+                "https://example.com/a/.hidden.png",
+                "https://example.com/" + String(repeating: "dlouhy-nazev-", count: 20) + ".png",
+                "https://example.com/x/%E2%80%AEgnp.exe",
+                "https://example.com/",
+                "https://example.com/image?id=7"]
+    var routes: [String: FakeWeb.Reply] = [:]
+    for u in urls { routes[u] = .ok(png, contentType: "image/png") }
+    FakeWeb.reset(routes)
+    putHTML(urls.map { "<img src=\"\($0)\">" }.joined(), pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    let files = contents(url)
+    check(files.count == urls.count + 1, "files \(files)")
+    check(contents(dir) == [base], "something written outside: \(contents(dir))")
+    for f in files where f != "text.md" {
+        check(f.hasPrefix("img-0") && f.hasSuffix(".png"), "name \(f)")
+        check(!f.contains("/") && !f.contains("..") && !f.contains("?") && !f.contains("#"), "unsafe \(f)")
+        check(f.count <= 7 + 60 + 4, "too long \(f)")
+        check(!f.unicodeScalars.contains("\u{202E}"), "bidi override kept \(f)")
+    }
+    check(files.contains("img-01-evil-name.png"), "evil \(files)")
+    check(files.contains("img-02-hidden.png"), "hidden \(files)")
+    check(files.contains("img-05.png") && files.contains("img-06.png"), "plain names \(files)")
+}
+
+test("16i Never contacted: this Mac, the local network, credentials in the URL, redirect to localhost") { pb, dir in
+    let blocked = ["http://localhost/a.png", "http://127.0.0.1/a.png", "http://192.168.1.1/a.png", "http://10.0.0.5/a.png",
+                   "http://169.254.169.254/latest/a.png", "http://[::1]/a.png", "http://printer.local/a.png",
+                   "http://2130706433/a.png", "https://user:secret@example.com/a.png"]
+    var routes: [String: FakeWeb.Reply] = ["https://example.com/jump.png": .redirect("http://127.0.0.1/a.png"),
+                                          "https://example.com/hop.png": .redirect("https://example.org/final.png"),
+                                          "https://example.org/final.png": .ok(makePNG(), contentType: "image/png")]
+    for u in blocked { routes[u] = .ok(makePNG(), contentType: "image/png") }
+    FakeWeb.reset(routes)
+    putHTML("<p>T</p>" + (blocked + ["https://example.com/jump.png", "https://example.com/hop.png", "ftp://example.com/a.png"])
+        .map { "<img src=\"\($0)\">" }.joined(), pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    check(contents(url) == ["img-01-hop.png", "text.md"], "files \(contents(url))")
+    check(notDownloaded(r) == blocked.count + 1, "notDownloaded \(r)")
+    let asked = FakeWeb.requests.compactMap { $0.url?.host }
+    check(!asked.contains { WebImageFetcher.requestURL(for: URL(string: "https://\($0)/")!) == nil }, "blocked host contacted: \(asked)")
+    check(!FakeWeb.requests.contains { $0.url?.user != nil }, "credentials sent")
+
+    for host in ["localhost", "LOCALHOST.", "127.1.2.3", "0.0.0.0", "172.16.0.1", "172.31.255.1", "192.168.0.10", "100.64.0.1",
+                 "fe80::1", "fd00::1", "::ffff:127.0.0.1", "nas.local", "0x7f000001", "017700000001"] {
+        check(WebImageFetcher.isBlockedHost(host), "\(host) should be blocked")
+    }
+    for host in ["example.com", "8.8.8.8", "172.32.0.1", "1e100.net", "cdn.example.org", "2001:db8::1"] {
+        check(!WebImageFetcher.isBlockedHost(host), "\(host) should be allowed")
+    }
+}
+
+test("16j Mix: local file, web image, data: image and the same web image twice, numbered in page order") { pb, dir in
+    let src = FileManager.default.temporaryDirectory.appendingPathComponent("clipit-src-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: src, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: src) }
+    let local = src.appendingPathComponent("Report chart.png")
+    try makePNG().write(to: local)
+    FakeWeb.reset(["https://example.com/web-photo.jpg": .ok(fakeJPEG, contentType: "image/jpeg")])
+    let dataURI = "data:image/png;base64,\(makePNG().base64EncodedString())"
+    putHTML("<p>1 <img src=\"\(local.absoluteString)\"></p><p>2 <img src=\"https://example.com/web-photo.jpg\"></p><p>3 <img src=\"\(dataURI)\"></p><p>4 <img src=\"https://example.com/web-photo.jpg\"></p><p>5 <img src=\"https://example.com/gone.png\"></p>", pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    check(contents(url) == ["img-01-Report-chart.png", "img-02-web-photo.jpg", "img-03.png", "text.md"], "files \(contents(url))")
+    check(readMD(r) == "1 ![](img-01-Report-chart.png)\n\n2 ![](img-02-web-photo.jpg)\n\n3 ![](img-03.png)\n\n4 ![](img-02-web-photo.jpg)\n\n5 ![](https://example.com/gone.png)\n",
+          "md \(readMD(r).debugDescription)")
+    check(notDownloaded(r) == 1, "notDownloaded \(r)")
+    check(FakeWeb.requests.filter { $0.url?.path == "/web-photo.jpg" }.count == 1, "downloaded twice")
+}
+
+test("16k 120 web images: all downloaded, img-100 naming, fast") { pb, dir in
+    var routes: [String: FakeWeb.Reply] = [:]
+    var html = ""
+    let png = makePNG()
+    for i in 1...120 {
+        routes["https://example.com/img/\(i).png"] = .ok(png, contentType: "image/png")
+        html += "<p>Odstavec \(i)</p><img src=\"https://example.com/img/\(i).png\">"
+    }
+    FakeWeb.reset(routes)
+    putHTML(html, pb)
+    let start = Date()
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: fakeFetcher())
+    let seconds = Date().timeIntervalSince(start)
+    check(seconds < 10, "took \(seconds) s")
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    let files = contents(url)
+    check(files.count == 121 && notDownloaded(r) == 0, "files \(files.count), \(r)")
+    check(files.contains("img-01.png") && files.contains("img-100.png") && files.contains("img-120.png"), "names")
+    print("      (120 web images in \(String(format: "%.2f", seconds)) s)")
+}
+
+test("16l Missing target folder: fails before downloading anything") { pb, dir in
+    FakeWeb.reset(["https://example.com/a.png": .ok(makePNG(), contentType: "image/png")])
+    putHTML("<img src=\"https://example.com/a.png\">", pb)
+    let r = ClipWriter.save(from: pb, to: dir.appendingPathComponent("missing"), date: fixedDate, fetcher: fakeFetcher())
+    if case .failed = r {} else { check(false, "expected failure, got \(r)") }
+    check(FakeWeb.requests.isEmpty, "downloaded anyway")
 }
 
 test("12 The general clipboard was not touched") { _, _ in

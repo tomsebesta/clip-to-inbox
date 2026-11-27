@@ -9,6 +9,9 @@ public enum ClipPayload {
     case markdown(String)
     /// Text with local images: folder <time>/ with text.md and img-01.<ext>, img-02.<ext>...
     case bundle(markdown: String, images: [ClipImage])
+    /// HTML with images on the web (and maybe local ones too). ClipWriter downloads them
+    /// and then writes a bundle, or a plain .md when no image could be saved.
+    case webPage(html: String)
     /// Only an image, no text: <time>.png.
     case image(Data)
     /// Files copied in Finder. Not supported yet.
@@ -22,7 +25,7 @@ public enum ClipReader {
 
     /// Decides what to save. Works with any pasteboard, not only the general one.
     ///
-    /// Order: Finder files, HTML with local images, HTML with remote images,
+    /// Order: Finder files, HTML with images on the web, HTML with local images,
     /// RTFD with attachments (Notes), plain text, image.
     /// An image is saved only when there is no text: Word and Pages add a PNG
     /// preview next to the text, and that preview is ignored.
@@ -39,11 +42,11 @@ public enum ClipReader {
         if types.contains(.html), let html = htmlString(pb) {
             let conversion = convertHTML(html)
             htmlResult = conversion
+            if conversion.remoteImages > 0 {
+                return .webPage(html: html)
+            }
             if !conversion.images.isEmpty {
                 return .bundle(markdown: conversion.markdown, images: conversion.images)
-            }
-            if conversion.remoteImages > 0 {
-                return .markdown(conversion.markdown)
             }
         }
 
@@ -76,6 +79,7 @@ public enum ClipReader {
     struct HTMLConversion {
         var markdown: String
         var images: [ClipImage]
+        /// Images left as https:// links (not downloaded, or failed).
         var remoteImages: Int
     }
 
@@ -85,9 +89,33 @@ public enum ClipReader {
         return nil
     }
 
-    static func convertHTML(_ html: String) -> HTMLConversion {
+    /// Web address of an <img src>, or nil when it isn't one. //host/... becomes https.
+    static func remoteURL(_ src: String) -> URL? {
+        let lower = src.lowercased()
+        let full: String
+        if lower.hasPrefix("https://") || lower.hasPrefix("http://") { full = src }
+        else if lower.hasPrefix("//") { full = "https:" + src }
+        else { return nil }
+        return URL(string: full) ?? URL(string: full.replacingOccurrences(of: " ", with: "%20"))
+    }
+
+    /// Converts HTML to Markdown and collects its images in page order.
+    /// Web images are downloaded with `fetcher` (all at once, before numbering);
+    /// those that fail stay links. Without a fetcher nothing is downloaded.
+    static func convertHTML(_ html: String, fetcher: ImageFetching? = nil) -> HTMLConversion {
+        var downloaded: [URL: FetchedImage] = [:]
+        if let fetcher {
+            var wanted: [URL] = []
+            _ = HTMLToMarkdown.convert(html) { src, _ in
+                if let url = remoteURL(src) { wanted.append(url) }
+                return nil
+            }
+            if !wanted.isEmpty { downloaded = fetcher.fetch(wanted) }
+        }
+
         var images: [ClipImage] = []
         var remote = 0
+        var savedRemote: [URL: String] = [:] // the same picture twice on a page is saved once
         let md = HTMLToMarkdown.convert(html) { src, _ in
             let lower = src.lowercased()
             if lower.hasPrefix("data:") {
@@ -108,17 +136,28 @@ public enum ClipReader {
                 images.append(ClipImage(fileName: name, data: prepared.data))
                 return name
             }
-            if lower.hasPrefix("https://") || lower.hasPrefix("http://") {
-                remote += 1
-                return src
-            }
-            if lower.hasPrefix("//") {
-                remote += 1
-                return "https:" + src
+            if let url = remoteURL(src) {
+                if let name = savedRemote[url] { return name }
+                guard let image = downloaded[url] else {
+                    remote += 1
+                    return lower.hasPrefix("//") ? "https:" + src : src
+                }
+                let name = Images.fileName(index: images.count + 1, ext: image.ext, original: webFileName(url))
+                images.append(ClipImage(fileName: name, data: image.data))
+                savedRemote[url] = name
+                return name
             }
             return nil // cid:, blob:, relative paths: nothing to point to
         }
         return HTMLConversion(markdown: md, images: images, remoteImages: remote)
+    }
+
+    /// Last part of the URL path, decoded; query and fragment are not part of it.
+    /// Images.fileName sanitizes it (no slashes, no leading dots, 60 characters).
+    static func webFileName(_ url: URL) -> String? {
+        let last = url.lastPathComponent
+        if last.isEmpty || last == "/" { return nil }
+        return last.removingPercentEncoding ?? last
     }
 
     // MARK: - RTFD
