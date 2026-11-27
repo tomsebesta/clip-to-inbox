@@ -54,7 +54,7 @@ open ~/Applications/"<APP_NAME>.app"
 
 Do not overwrite the user's clipboard without asking, they may have something on it.
 
-1. Ask the user to copy a long text (a chat answer, a web page) and click the new icon in the menu bar (a speech bubble with an arrow pointing down).
+1. Ask the user to copy a long text (a chat answer, a web page) and click the new icon in the menu bar (a claw / pincer with open tips).
 2. The first time, macOS asks whether the app may access the folder. Tell the user to click Allow.
 3. The icon shows a check mark for two seconds. For **plain text**, check that a new `.md` file is in the folder and matches the clipboard:
 
