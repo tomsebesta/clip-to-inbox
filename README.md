@@ -94,7 +94,7 @@ open ~/Applications/"ClipItTo.app"
 Settings from the command line:
 
 ```sh
-defaults write cz.tomsebesta.clip-to-inbox folder ~/Documents/AI-inbox   # target folder (restart the app)
+defaults write cz.tomsebesta.clip-to-inbox folder ~/Documents/clips      # target folder (restart the app)
 ~/Applications/"ClipItTo.app"/Contents/MacOS/ClipItTo --enable-login         # launch at login
 ~/Applications/"ClipItTo.app"/Contents/MacOS/ClipItTo --help                 # all options
 ```
