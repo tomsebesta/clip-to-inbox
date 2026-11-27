@@ -392,6 +392,74 @@ test("11b Big HTML (300k+ characters, image in the middle) converts quickly and 
     print("      (\(html.utf8.count / 1024) KB of HTML in \(String(format: "%.2f", seconds)) s)")
 }
 
+// MARK: - Folders and many images
+
+test("13 Target folder with a space and diacritics: saved") { pb, dir in
+    let target = dir.appendingPathComponent("Složka s mezerou ěšč", isDirectory: true)
+    try FileManager.default.createDirectory(at: target, withIntermediateDirectories: false)
+    pb.declareTypes([.string], owner: nil)
+    pb.setData(Data("ahoj".utf8), forType: .string)
+    let r = ClipWriter.save(from: pb, to: target, date: fixedDate)
+    check(savedURL(r)?.lastPathComponent == base + ".md", "result \(r)")
+    check(contents(target) == [base + ".md"], "folder: \(contents(target))")
+}
+
+test("13b Missing target folder: readable error, nothing created") { pb, dir in
+    let target = dir.appendingPathComponent("neexistuje", isDirectory: true)
+    pb.declareTypes([.string], owner: nil)
+    pb.setData(Data("ahoj".utf8), forType: .string)
+    let r = ClipWriter.save(from: pb, to: target, date: fixedDate)
+    if case .failed(let message) = r {
+        check(message.contains("Folder not found"), "message \(message)")
+    } else {
+        check(false, "expected failure, got \(r)")
+    }
+    check(contents(dir).isEmpty, "left behind: \(contents(dir))")
+}
+
+test("13c Read-only target folder: error, no leftovers (text and web with images)") { pb, dir in
+    let fm = FileManager.default
+    let target = dir.appendingPathComponent("jen-pro-cteni", isDirectory: true)
+    try fm.createDirectory(at: target, withIntermediateDirectories: false)
+    try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: target.path)
+    defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: target.path) }
+
+    pb.declareTypes([.string], owner: nil)
+    pb.setData(Data("ahoj".utf8), forType: .string)
+    let r1 = ClipWriter.save(from: pb, to: target, date: fixedDate)
+    if case .failed = r1 {} else { check(false, "text: expected failure, got \(r1)") }
+
+    pb.clearContents()
+    let html = "<p>Text</p><img src=\"data:image/png;base64,\(makePNG().base64EncodedString())\">"
+    pb.declareTypes([.html, .string], owner: nil)
+    pb.setData(Data(html.utf8), forType: .html)
+    pb.setData(Data("Text".utf8), forType: .string)
+    let r2 = ClipWriter.save(from: pb, to: target, date: fixedDate)
+    if case .failed = r2 {} else { check(false, "web: expected failure, got \(r2)") }
+
+    check(contents(target).isEmpty, "left behind: \(contents(target))")
+}
+
+test("14 HTML with 120 data: images: img-100 naming, all in place, fast") { pb, dir in
+    let png = makePNG()
+    var html = ""
+    for i in 1...120 { html += "<p>Odstavec \(i)</p><img src=\"data:image/png;base64,\(png.base64EncodedString())\">" }
+    pb.declareTypes([.html, .string], owner: nil)
+    pb.setData(Data(html.utf8), forType: .html)
+    pb.setData(Data("plain".utf8), forType: .string)
+    let start = Date()
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate)
+    let seconds = Date().timeIntervalSince(start)
+    check(seconds < 10, "took \(seconds) s")
+    guard let url = savedURL(r) else { check(false, "not saved: \(r)"); return }
+    let files = contents(url)
+    check(files.count == 121, "files \(files.count)")
+    check(files.contains("img-100.png") && files.contains("img-120.png") && files.contains("img-01.png"), "names")
+    let md = try String(contentsOf: url.appendingPathComponent("text.md"), encoding: .utf8)
+    check(md.contains("![](img-100.png)") && md.contains("![](img-120.png)"), "links")
+    print("      (120 images in \(String(format: "%.2f", seconds)) s)")
+}
+
 test("12 The general clipboard was not touched") { _, _ in
     check(NSPasteboard.general.changeCount == generalChangeCount, "general pasteboard changed")
 }
