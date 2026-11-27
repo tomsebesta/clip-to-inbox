@@ -11,6 +11,9 @@ enum AppInfo {
     }
     static var name: String { value("CFBundleDisplayName") ?? value("CFBundleName") ?? ProcessInfo.processInfo.processName }
     static var tagline: String? { value("AppTagline") }
+    static var header: MenuHeader {
+        MenuHeader(info: Bundle.main.infoDictionary ?? [:], fallbackName: ProcessInfo.processInfo.processName)
+    }
     static var repoURL: URL? { value("AppRepositoryURL").flatMap(URL.init(string:)) }
     static var version: String { value("CFBundleShortVersionString") ?? "dev" }
     static var isBundled: Bool { Bundle.main.bundleIdentifier != nil }
@@ -130,15 +133,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             menu.addItem(mi)
             return mi
         }
-        if let tagline = AppInfo.tagline, !tagline.isEmpty {
+        // Header from config.env: icon + name, tagline, "by <author>" (opens the author's site).
+        let header = AppInfo.header
+        let title = NSMenuItem()
+        title.view = HeaderView.make(name: header.name)
+        title.isEnabled = false
+        menu.addItem(title)
+        if let tagline = header.tagline {
             let t = add(tagline, nil)
             t.isEnabled = false
             t.attributedTitle = NSAttributedString(string: tagline, attributes: [
                 .foregroundColor: NSColor.secondaryLabelColor,
                 .font: NSFontManager.shared.convert(NSFont.menuFont(ofSize: 0), toHaveTrait: .italicFontMask),
             ])
-            menu.addItem(.separator())
         }
+        if let line = header.authorLine {
+            let a = add(line, header.authorURL == nil ? nil : #selector(openAuthor))
+            a.isEnabled = header.authorURL != nil
+            a.toolTip = header.authorURL?.absoluteString
+        }
+        menu.addItem(.separator())
         _ = add("Save Clipboard", #selector(save))
         _ = add("Open Folder", #selector(openFolder))
         _ = add("Change Folder…", #selector(changeFolder))
@@ -199,6 +213,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let work = DispatchWorkItem { [weak self] in self?.item.button?.image = Icon.idle }
         resetIcon = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 2, execute: work)
+    }
+
+    @objc private func openAuthor() {
+        if let url = AppInfo.header.authorURL { NSWorkspace.shared.open(url) }
     }
 
     @objc private func toggleDownloads() {

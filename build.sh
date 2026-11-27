@@ -57,6 +57,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
     <key>LSUIElement</key><true/>
     <key>NSHighResolutionCapable</key><true/>
     <key>AppTagline</key><string>${APP_TAGLINE}</string>
+    <key>AppAuthor</key><string>${APP_AUTHOR:-}</string>
+    <key>AppAuthorURL</key><string>${APP_AUTHOR_URL:-}</string>
     <key>AppRepositoryURL</key><string>${REPO_URL}</string>
     <key>NSDownloadsFolderUsageDescription</key><string>${APP_NAME} saves your clipboard as files in this folder.</string>
     <key>NSDocumentsFolderUsageDescription</key><string>${APP_NAME} saves your clipboard as files in this folder.</string>

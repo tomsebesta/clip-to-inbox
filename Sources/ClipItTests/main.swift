@@ -877,6 +877,53 @@ test("16l Missing target folder: fails before downloading anything") { pb, dir i
     check(FakeWeb.requests.isEmpty, "downloaded anyway")
 }
 
+// MARK: - 19. Menu header from config.env
+
+/// KEY="value" lines of config.env, as `source` in build.sh reads them.
+func readConfig() throws -> [String: String] {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    let text = try String(contentsOf: root.appendingPathComponent("config.env"), encoding: .utf8)
+    var out: [String: String] = [:]
+    for line in text.split(separator: "\n") where !line.hasPrefix("#") {
+        let parts = line.split(separator: "=", maxSplits: 1)
+        guard parts.count == 2 else { continue }
+        out[String(parts[0])] = String(parts[1]).trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+    }
+    return out
+}
+
+func readBuildScript() throws -> String {
+    let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    return try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
+}
+
+test("19a Menu header: name, tagline, author and URL come from config.env through build.sh") { _, _ in
+    let config = try readConfig()
+    let build = try readBuildScript()
+    // build.sh maps config.env to these Info.plist keys; the app reads them back.
+    let mapping = ["CFBundleDisplayName": "APP_NAME", "AppTagline": "APP_TAGLINE",
+                   "AppAuthor": "APP_AUTHOR", "AppAuthorURL": "APP_AUTHOR_URL"]
+    var info: [String: Any] = [:]
+    for (key, variable) in mapping {
+        check(build.contains("<key>\(key)</key><string>${\(variable)"), "build.sh doesn't write \(key) from \(variable)")
+        check(config[variable]?.isEmpty == false, "config.env has no \(variable)")
+        info[key] = config[variable]
+    }
+    let header = MenuHeader(info: info, fallbackName: "x")
+    check(header.name == config["APP_NAME"], "name \(header.name)")
+    check(header.tagline == config["APP_TAGLINE"], "tagline \(String(describing: header.tagline))")
+    check(header.authorLine == "by " + (config["APP_AUTHOR"] ?? ""), "author \(String(describing: header.authorLine))")
+    check(header.authorURL?.absoluteString == config["APP_AUTHOR_URL"], "url \(String(describing: header.authorURL))")
+    check(header.authorURL?.scheme == "https", "author URL should be https")
+}
+
+test("19b Menu header: empty author hides the line, a non-web URL is ignored, name falls back") { _, _ in
+    let h = MenuHeader(info: ["AppTagline": "  ", "AppAuthor": "", "AppAuthorURL": "file:///etc/passwd"], fallbackName: "Fallback")
+    check(h.name == "Fallback" && h.tagline == nil && h.authorLine == nil && h.authorURL == nil, "\(h)")
+    let h2 = MenuHeader(info: ["CFBundleName": "Fork", "AppAuthor": "example.org", "AppAuthorURL": "javascript:alert(1)"], fallbackName: "x")
+    check(h2.name == "Fork" && h2.authorLine == "by example.org" && h2.authorURL == nil, "\(h2)")
+}
+
 // MARK: - 18. Tracking pixels
 
 test("18a Pixels by size in HTML (attribute, style, 0 px, one side only) are never requested, dropped, not counted") { pb, dir in

@@ -78,7 +78,7 @@ The app connects only to the image addresses in what you copied, only when you c
 ## Using the app
 
 - **Click** the icon: save the clipboard.
-- **Right-click** (or Control-click): the tagline (gray, not clickable) · Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Download Web Images (on/off) · Launch at Login · About ClipItTo · Quit.
+- **Right-click** (or Control-click): a header with the claw icon and **ClipItTo**, the tagline *Clip It Like You Mean It* (both not clickable) and **by tomsebesta.cz**, which opens [tomsebesta.cz](https://tomsebesta.cz) · Save Clipboard · Open Folder · Change Folder… · Saving to: *folder name* (a gray info line, hover for the full path) · Download Web Images (on/off) · Launch at Login · About ClipItTo · Quit.
 
 The default folder is `~/Downloads`. The first time the app writes there, macOS asks whether it may access the folder.
 
@@ -123,7 +123,7 @@ No. It saves only when you click, only to your folder.
 
 ## Renaming your copy
 
-The name lives in one place, [config.env](config.env): display name, tagline, repository name (also the end of the bundle ID), GitHub account and bundle ID prefix. Change it there, replace the old name in `README.md` and `AGENTS.md`, and run `./build.sh` again. A new bundle ID starts with fresh settings, so set the folder and launch at login again.
+The name lives in one place, [config.env](config.env): display name, tagline, author line and its link (`APP_AUTHOR`, `APP_AUTHOR_URL`; leave `APP_AUTHOR` empty to hide it), repository name (also the end of the bundle ID), GitHub account and bundle ID prefix. Change it there, replace the old name in `README.md` and `AGENTS.md`, and run `./build.sh` again. A new bundle ID starts with fresh settings, so set the folder and launch at login again.
 
 ## License
 
