@@ -14,15 +14,16 @@ Very long text may hit the app's per-file or context limit, and free plans limit
 
 ## Claude desktop: let it read the folder itself
 
-<!-- OVĚŘIT na Macu: přesné názvy menu a pole, a že Claude soubor přečte -->
-
 With the Filesystem extension, Claude reads your ClipItTo folder directly, so you don't attach anything.
 
-1. Open **Settings > Extensions** (in newer versions **Settings > Desktop app > Extensions**, then **Manage**).
-2. Click **Browse extensions**, find **Filesystem** and click **Install**.
-3. Add your ClipItTo folder to the allowed directories.
+1. Click **Plugins** in the sidebar (in older versions: **Settings > Extensions**, then **Browse extensions**).
+2. Find **Filesystem**, install it and make sure it is **Enabled**.
+3. Under **Allowed Directories**, click **Add directory**, pick your ClipItTo folder and click **Save**.
+4. Start a new chat.
 
-Then ask: "Read the newest file in my ClipItTo folder."
+Then ask: "Use the Filesystem tool to read the newest file in my allowed directory." Name the tool: a plain "read my inbox folder" may make Claude search your Mac instead. If the folder is in iCloud Drive or OneDrive, macOS asks once to allow access.
+
+If the newest item is a folder (a clip with images), ask Claude to read `text.md` inside it.
 
 ## Projects
 
