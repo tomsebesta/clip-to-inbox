@@ -1,0 +1,73 @@
+import AppKit
+
+/// Safari's copy of a selection (`com.apple.webarchive`): a property list with the HTML as
+/// `WebMainResource` and every image of the selection as a `WebSubresources` entry,
+/// each with `WebResourceURL`, `WebResourceMIMEType` and `WebResourceData`.
+public struct WebArchive {
+    public static let pasteboardType = NSPasteboard.PasteboardType("com.apple.webarchive")
+
+    public struct Resource: Equatable {
+        public let url: String
+        public let mimeType: String?
+        public let data: Data
+    }
+
+    /// Address of the page the selection was copied from.
+    public let mainURL: String?
+    /// Subresources in archive order, including those of frames.
+    public let resources: [Resource]
+    private let byKey: [String: Int]
+
+    public init?(pasteboard pb: NSPasteboard) {
+        guard let data = pb.data(forType: Self.pasteboardType) else { return nil }
+        self.init(data: data)
+    }
+
+    public init?(data: Data) {
+        guard let plist = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any]
+        else { return nil }
+        let main = plist["WebMainResource"] as? [String: Any]
+        mainURL = main?["WebResourceURL"] as? String
+        var list: [Resource] = []
+        Self.collect(plist, into: &list, depth: 0)
+        resources = list
+        var keys: [String: Int] = [:]
+        for (i, r) in list.enumerated() {
+            guard let url = URL(string: r.url), let key = Self.key(url) else { continue }
+            if keys[key] == nil { keys[key] = i }
+        }
+        byKey = keys
+    }
+
+    private static func collect(_ archive: [String: Any], into list: inout [Resource], depth: Int) {
+        for item in archive["WebSubresources"] as? [[String: Any]] ?? [] {
+            guard let url = item["WebResourceURL"] as? String, let data = item["WebResourceData"] as? Data else { continue }
+            list.append(Resource(url: url, mimeType: (item["WebResourceMIMEType"] as? String)?.lowercased(), data: data))
+        }
+        guard depth < 8 else { return }
+        for frame in archive["WebSubframeArchives"] as? [[String: Any]] ?? [] {
+            collect(frame, into: &list, depth: depth + 1)
+        }
+    }
+
+    /// The archived copy of the image at `url`, if the archive has it.
+    public func resource(for url: URL) -> Resource? {
+        guard let key = Self.key(url), let i = byKey[key] else { return nil }
+        return resources[i]
+    }
+
+    /// Lookup key: host and port, path and query with percent escapes decoded. The scheme
+    /// is left out (`//host/a.png` in the HTML becomes https, the archive may say http),
+    /// and so is the fragment, which is never sent to a server.
+    static func key(_ url: URL) -> String? {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: true), let host = c.host?.lowercased(), !host.isEmpty
+        else { return nil }
+        let scheme = c.scheme?.lowercased()
+        var port = ""
+        if let p = c.port, !(p == 443 && scheme == "https"), !(p == 80 && scheme == "http") { port = ":\(p)" }
+        let path = c.percentEncodedPath.removingPercentEncoding ?? c.percentEncodedPath
+        var key = host + port + (path.isEmpty ? "/" : path)
+        if let q = c.percentEncodedQuery { key += "?" + (q.removingPercentEncoding ?? q) }
+        return key
+    }
+}

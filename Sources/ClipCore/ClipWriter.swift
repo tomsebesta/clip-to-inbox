@@ -15,15 +15,18 @@ public enum SaveResult: Equatable {
 public enum ClipWriter {
     /// Reads `pasteboard` and writes the result into `folder`.
     /// Blocks while web images download: call it off the main thread in an app.
+    /// `header`: frontmatter with the source and the time (Add Source Header); nil = none.
     public static func save(from pasteboard: NSPasteboard, to folder: URL, date: Date = Date(),
-                            fetcher: ImageFetching = WebImageFetcher()) -> SaveResult {
-        save(ClipReader.read(pasteboard), to: folder, date: date, fetcher: fetcher)
+                            fetcher: ImageFetching = WebImageFetcher(), header: SourceHeader? = nil) -> SaveResult {
+        save(ClipReader.read(pasteboard), to: folder, date: date, fetcher: fetcher, header: header)
     }
 
     /// Writes `payload`. For `.webPage` it first downloads the images with `fetcher`
     /// (blocking); an image that fails stays a link and never stops the text from being saved.
+    /// With a `header`, every Markdown file (not an image) starts with its frontmatter;
+    /// without one the file is exactly the clipboard (text) or the converted Markdown.
     public static func save(_ payload: ClipPayload, to folder: URL, date: Date = Date(),
-                            fetcher: ImageFetching = WebImageFetcher()) -> SaveResult {
+                            fetcher: ImageFetching = WebImageFetcher(), header: SourceHeader? = nil) -> SaveResult {
         switch payload {
         case .empty:
             return .nothing(.empty)
@@ -48,16 +51,17 @@ public enum ClipWriter {
         }
         // After downloading, which can take a while: the name must be free now.
         let base = uniqueBaseName(in: folder, base: baseName(for: date))
+        let top = Data((header?.frontmatter(saved: date) ?? "").utf8)
 
         do {
             switch payload {
             case .text(let data):
                 let url = folder.appendingPathComponent(base + ".md")
-                try writeNew(data, to: url)
+                try writeNew(top + data, to: url)
                 return .saved(url: url, kind: .text, characters: characterCount(data), images: 0, notDownloaded: 0)
 
             case .markdown(let md):
-                let data = Data(md.utf8)
+                let data = top + Data(md.utf8)
                 let url = folder.appendingPathComponent(base + ".md")
                 try writeNew(data, to: url)
                 return .saved(url: url, kind: .markdown, characters: md.count, images: 0, notDownloaded: notDownloaded)
@@ -66,7 +70,7 @@ public enum ClipWriter {
                 let dir = folder.appendingPathComponent(base, isDirectory: true)
                 try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
                 do {
-                    try writeNew(Data(md.utf8), to: dir.appendingPathComponent("text.md"))
+                    try writeNew(top + Data(md.utf8), to: dir.appendingPathComponent("text.md"))
                     for image in images {
                         try writeNew(image.data, to: dir.appendingPathComponent(image.fileName))
                     }

@@ -163,6 +163,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let downloads = add("Download Web Images", #selector(toggleDownloads))
         downloads.state = ClipPreferences().downloadImages ? .on : .off
         downloads.toolTip = "Off: images that are only online stay links, the app makes no network request."
+        let sourceHeader = add("Add Source Header", #selector(toggleSourceHeader))
+        sourceHeader.state = ClipPreferences().sourceHeader ? .on : .off
+        sourceHeader.toolTip = "On: each Markdown file starts with the page address (when the clipboard has one) and the time of saving."
         let login = add("Launch at Login", #selector(toggleLogin))
         switch LoginItem.status {
         case .enabled: login.state = .on
@@ -188,6 +191,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let prefs = ClipPreferences()
         let downloads = prefs.downloadImages
         let fetcher = prefs.imageFetcher()
+        let header = prefs.header(for: .general)
         busy = true
         if case .webPage = payload, downloads {
             resetIcon?.cancel()
@@ -195,7 +199,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             item.button?.toolTip = "\(AppInfo.name): downloading images…"
         }
         DispatchQueue.global(qos: .userInitiated).async {
-            let result = ClipWriter.save(payload, to: folder, date: date, fetcher: fetcher)
+            let result = ClipWriter.save(payload, to: folder, date: date, fetcher: fetcher, header: header)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 self.busy = false
@@ -222,6 +226,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func toggleDownloads() {
         let prefs = ClipPreferences()
         prefs.downloadImages.toggle()
+    }
+
+    @objc private func toggleSourceHeader() {
+        let prefs = ClipPreferences()
+        prefs.sourceHeader.toggle()
     }
 
     @objc private func openFolder() {
@@ -316,6 +325,7 @@ func printHelp(to handle: FileHandle) {
       --version
     Set the folder: defaults write \(Bundle.main.bundleIdentifier ?? "<bundle id>") folder <path>
     Keep web images as links: defaults write \(Bundle.main.bundleIdentifier ?? "<bundle id>") \(ClipPreferences.downloadImagesKey) -bool false
+    Start files with source and time: defaults write \(Bundle.main.bundleIdentifier ?? "<bundle id>") \(ClipPreferences.sourceHeaderKey) -bool true
 
     """
     handle.write(Data(text.utf8))
@@ -351,7 +361,8 @@ func runCommandLine(_ args: [String]) -> Int32? {
         return 0
     case "--save":
         let prefs = ClipPreferences()
-        let info = describe(ClipWriter.save(from: .general, to: Settings.folder, fetcher: prefs.imageFetcher()),
+        let info = describe(ClipWriter.save(from: .general, to: Settings.folder, fetcher: prefs.imageFetcher(),
+                                                    header: prefs.header(for: .general)),
                             downloads: prefs.downloadImages)
         print(info.title + (info.body.isEmpty ? "" : " (\(info.body))") + " in \(Settings.folder.path)")
         return info.ok ? 0 : 1

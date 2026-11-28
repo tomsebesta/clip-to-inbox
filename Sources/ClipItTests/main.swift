@@ -1014,6 +1014,147 @@ test("17b Download switch off: no request at all, images stay links") { pb, dir 
     }
 }
 
+// MARK: - 20. Source header (frontmatter)
+
+/// A synthetic Safari archive: main page and the given subresources (url, MIME type, bytes).
+func makeArchive(main: String?, html: String = "<p>x</p>", subresources: [(String, String, Data)] = []) -> Data {
+    var mainResource: [String: Any] = ["WebResourceData": Data(html.utf8), "WebResourceMIMEType": "text/html",
+                                       "WebResourceTextEncodingName": "UTF-8", "WebResourceFrameName": ""]
+    if let main { mainResource["WebResourceURL"] = main }
+    let subs: [[String: Any]] = subresources.map {
+        ["WebResourceURL": $0.0, "WebResourceMIMEType": $0.1, "WebResourceData": $0.2]
+    }
+    var plist: [String: Any] = ["WebMainResource": mainResource]
+    if !subs.isEmpty { plist["WebSubresources"] = subs }
+    return try! PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+}
+
+/// Chrome's copy: HTML, plain text and the page address.
+func putChrome(_ html: String, plain: String = "plain", source: String?, _ pb: NSPasteboard) {
+    var types: [NSPasteboard.PasteboardType] = [.html, .string]
+    let sourceType = NSPasteboard.PasteboardType("org.chromium.source-url")
+    if source != nil { types.append(sourceType) }
+    pb.declareTypes(types, owner: nil)
+    pb.setData(Data(html.utf8), forType: .html)
+    pb.setData(Data(plain.utf8), forType: .string)
+    if let source { pb.setString(source, forType: sourceType) }
+}
+
+/// Safari's copy: web archive, HTML and plain text.
+func putSafari(_ html: String, plain: String = "plain", archive: Data, _ pb: NSPasteboard) {
+    let archiveType = NSPasteboard.PasteboardType("com.apple.webarchive")
+    pb.declareTypes([archiveType, .html, .string], owner: nil)
+    pb.setData(archive, forType: archiveType)
+    pb.setData(Data(html.utf8), forType: .html)
+    pb.setData(Data(plain.utf8), forType: .string)
+}
+
+let stamp = SourceHeader.timestamp(fixedDate)
+
+test("20a Source header switch: off by default, stored under sourceHeader; off = no header") { pb, _ in
+    withTestDefaults { d in
+        let prefs = ClipPreferences(defaults: d)
+        check(!prefs.sourceHeader, "default should be off")
+        putChrome("<p>a</p>", source: "https://example.com/a", pb)
+        check(prefs.header(for: pb) == nil, "off must give no header")
+        prefs.sourceHeader = true
+        check(d.object(forKey: "sourceHeader") as? Bool == true, "not stored under sourceHeader")
+        check(ClipPreferences(defaults: d).header(for: pb) == SourceHeader(source: "https://example.com/a"), "on: \(String(describing: prefs.header(for: pb)))")
+        d.set("NO", forKey: "sourceHeader")
+        check(!ClipPreferences(defaults: d).sourceHeader, "string NO not read as off")
+    }
+}
+
+test("20b Header off: text, Markdown and folder are byte for byte what they were without the switch") { pb, dir in
+    let plain = "# Nadpis\r\nŽluťoučký kůň 😀\n"
+    putChrome("<p>a</p>", plain: plain, source: "https://example.com/a", pb)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: NoImageFetching(), header: nil)
+    check((try? Data(contentsOf: savedURL(r)!)) == Data(plain.utf8), "text changed")
+
+    let sub = dir.appendingPathComponent("md", isDirectory: true)
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: false)
+    putChrome("<p>Mail</p><img src=\"https://example.com/a.png\">", source: "https://example.com/a", pb)
+    let r2 = ClipWriter.save(from: pb, to: sub, date: fixedDate, fetcher: NoImageFetching())
+    check(readMD(r2) == "Mail\n\n![](https://example.com/a.png)\n", "markdown \(readMD(r2).debugDescription)")
+
+    let sub2 = dir.appendingPathComponent("folder", isDirectory: true)
+    try FileManager.default.createDirectory(at: sub2, withIntermediateDirectories: false)
+    let png = makePNG()
+    putChrome("<p>A</p><img src=\"data:image/png;base64,\(png.base64EncodedString())\">", source: "https://example.com/a", pb)
+    let r3 = ClipWriter.save(from: pb, to: sub2, date: fixedDate, fetcher: NoImageFetching())
+    check(savedKind(r3) == .folder && readMD(r3) == "A\n\n![](img-01.png)\n", "folder \(r3) \(readMD(r3).debugDescription)")
+}
+
+test("20c Header on, Chrome: source from org.chromium.source-url, then saved, then the text unchanged") { pb, dir in
+    let plain = "Text ze stránky\n"
+    putChrome("<p>a</p>", plain: plain, source: "https://example.com/clanek?id=1", pb)
+    let header = SourceHeader(pasteboard: pb)
+    check(header.source == "https://example.com/clanek?id=1", "source \(String(describing: header.source))")
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: NoImageFetching(), header: header)
+    let expected = "---\nsource: \"https://example.com/clanek?id=1\"\nsaved: \"\(stamp)\"\n---\n\n" + plain
+    check(readMD(r) == expected, "md \(readMD(r).debugDescription)")
+    if case .saved(_, _, let chars, _, _) = r { check(chars == plain.count, "characters count the clipboard, got \(chars)") }
+
+    // The same header on a folder (text.md) and on converted Markdown.
+    let png = makePNG()
+    putChrome("<p>A</p><img src=\"data:image/png;base64,\(png.base64EncodedString())\">", source: "https://example.com/b", pb)
+    let sub = dir.appendingPathComponent("f", isDirectory: true)
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: false)
+    let r2 = ClipWriter.save(from: pb, to: sub, date: fixedDate, fetcher: NoImageFetching(), header: SourceHeader(pasteboard: pb))
+    check(readMD(r2) == "---\nsource: \"https://example.com/b\"\nsaved: \"\(stamp)\"\n---\n\nA\n\n![](img-01.png)\n", "folder \(readMD(r2).debugDescription)")
+    putChrome("<p>Mail</p><img src=\"https://example.com/a.png\">", source: "https://example.com/c", pb)
+    let sub2 = dir.appendingPathComponent("m", isDirectory: true)
+    try FileManager.default.createDirectory(at: sub2, withIntermediateDirectories: false)
+    let r3 = ClipWriter.save(from: pb, to: sub2, date: fixedDate, fetcher: NoImageFetching(), header: SourceHeader(pasteboard: pb))
+    check(readMD(r3) == "---\nsource: \"https://example.com/c\"\nsaved: \"\(stamp)\"\n---\n\nMail\n\n![](https://example.com/a.png)\n", "md \(readMD(r3).debugDescription)")
+}
+
+test("20d Header on, Safari: source from the archive's WebMainResource") { pb, dir in
+    putSafari("<p>a</p>", archive: makeArchive(main: "https://example.org/wiki/Stránka"), pb)
+    let header = SourceHeader(pasteboard: pb)
+    check(header.source == "https://example.org/wiki/Stránka", "source \(String(describing: header.source))")
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: NoImageFetching(), header: header)
+    check(readMD(r).hasPrefix("---\nsource: \"https://example.org/wiki/Stránka\"\nsaved: "), "md \(readMD(r).debugDescription)")
+}
+
+test("20e Header on, no address (Word, chat app, mail archive): only saved") { pb, dir in
+    pb.declareTypes([.string], owner: nil)
+    pb.setString("Jen text\n", forType: .string)
+    check(SourceHeader(pasteboard: pb).source == nil, "plain text has no source")
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, header: SourceHeader(pasteboard: pb))
+    check(readMD(r) == "---\nsaved: \"\(stamp)\"\n---\n\nJen text\n", "md \(readMD(r).debugDescription)")
+    // Internal addresses are not a source; neither is an empty Chrome value.
+    putSafari("<p>a</p>", archive: makeArchive(main: "applewebdata://1234-ABCD"), pb)
+    check(SourceHeader(pasteboard: pb).source == nil, "applewebdata: taken as source")
+    putSafari("<p>a</p>", archive: makeArchive(main: nil), pb)
+    check(SourceHeader(pasteboard: pb).source == nil, "archive without URL")
+    putChrome("<p>a</p>", source: "  ", pb)
+    check(SourceHeader(pasteboard: pb).source == nil, "blank Chrome source")
+    putChrome("<p>a</p>", source: "about:blank", pb)
+    check(SourceHeader(pasteboard: pb).source == nil, "about:blank taken as source")
+}
+
+test("20f Header values are escaped for YAML: quotes, backslash, colon, line breaks can't break out") { _, _ in
+    let h = SourceHeader(source: "https://x.cz/a?q=\"b\"&c=d\\e: f\n---\nevil: 1\u{2028}")
+    let block = h.frontmatter(saved: fixedDate, timeZone: TimeZone(identifier: "Europe/Prague")!)
+    check(block == "---\nsource: \"https://x.cz/a?q=\\\"b\\\"&c=d\\\\e: f\\n---\\nevil: 1\\L\"\nsaved: \"2027-01-15T09:00:00+01:00\"\n---\n\n",
+          "block \(block.debugDescription)")
+    check(block.components(separatedBy: "\n").filter { $0 == "---" }.count == 2, "a value opened or closed the block")
+    // Summer time: offset +02:00.
+    let summer = Date(timeIntervalSince1970: 1_782_000_000)
+    check(SourceHeader.timestamp(summer, timeZone: TimeZone(identifier: "Europe/Prague")!) == "2026-06-21T02:00:00+02:00",
+          "summer \(SourceHeader.timestamp(summer, timeZone: TimeZone(identifier: "Europe/Prague")!))")
+    check(SourceHeader.timestamp(fixedDate, timeZone: TimeZone(identifier: "UTC")!) == "2027-01-15T08:00:00+00:00", "UTC")
+}
+
+test("20g Header on, image only: the .png gets no header") { pb, dir in
+    let png = makePNG()
+    pb.declareTypes([.png], owner: nil)
+    pb.setData(png, forType: .png)
+    let r = ClipWriter.save(from: pb, to: dir, date: fixedDate, header: SourceHeader(source: "https://example.com"))
+    check(savedKind(r) == .image && (try? Data(contentsOf: savedURL(r)!)) == png, "png changed: \(r)")
+}
+
 test("12 The general clipboard was not touched") { _, _ in
     check(NSPasteboard.general.changeCount == generalChangeCount, "general pasteboard changed")
 }
