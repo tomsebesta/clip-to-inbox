@@ -30,6 +30,14 @@ public struct FetchedImage: Equatable {
 /// in the app. URLs that are missing from the result failed and stay links.
 public protocol ImageFetching {
     func fetch(_ urls: [URL]) -> [URL: FetchedImage]
+    /// Same, with other addresses of the same picture (from `srcset`, as written in the HTML)
+    /// that may be used instead. Only images already on the clipboard use them; a download
+    /// always asks for the `src` address.
+    func fetch(_ urls: [URL], alternatives: [URL: [String]]) -> [URL: FetchedImage]
+}
+
+public extension ImageFetching {
+    func fetch(_ urls: [URL], alternatives: [URL: [String]]) -> [URL: FetchedImage] { fetch(urls) }
 }
 
 /// Never downloads anything: every remote image stays a link.

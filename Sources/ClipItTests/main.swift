@@ -1273,6 +1273,38 @@ test("21g Archive image on a local address (127.0.0.1): taken from the archive, 
     check(readMD(r) == "![](img-01-local.png)\n", "md \(readMD(r).debugDescription)")
 }
 
+test("21h srcset: Safari archived the 2x picture, not src; //host and /path are read against the page; largest wins") { pb, dir in
+    FakeWeb.reset([:])
+    let small = makePNG(width: 10, height: 10)
+    let big = makePNG(width: 40, height: 40)
+    let html = """
+    <img src="https://cdn.example.com/a-1x.png?u=1&amp;v=2" srcset="//cdn.example.com/a-2x.png?u=1&amp;v=2 2x">\
+    <img src="https://example.com/b-1x.png" srcset="/img/b-2x.png 2x, /img/b-3x.png 3x">\
+    <img src="https://example.com/c.png" srcset="https://example.com/c-2x.png 2x">
+    """
+    putSafari(html, archive: makeArchive(main: "https://example.com/clanek/1", subresources: [
+        ("https://cdn.example.com/a-2x.png?u=1&v=2", "image/png", big),
+        ("https://example.com/img/b-2x.png", "image/png", small),
+        ("https://example.com/img/b-3x.png", "image/png", big),
+    ]), pb)
+    FakeWeb.reset(["https://example.com/c.png": .ok(small, contentType: "image/png")])
+    let r = saveSafari(pb, dir)
+    let asked = FakeWeb.requests.map { $0.url!.absoluteString }
+    check(asked == ["https://example.com/c.png"], "only the image missing from the archive is downloaded, by src: \(asked)")
+    check(readMD(r) == "![](img-01-a-1x.png)![](img-02-b-1x.png)![](img-03-c.png)\n", "md \(readMD(r).debugDescription)")
+    if let url = savedURL(r) {
+        check((try? Data(contentsOf: url.appendingPathComponent("img-01-a-1x.png"))) == big, "a: not the archived 2x")
+        check((try? Data(contentsOf: url.appendingPathComponent("img-02-b-1x.png"))) == big, "b: not the largest")
+    }
+}
+
+test("21i srcset parsing: descriptors, commas inside URLs, no spaces after commas") { _, _ in
+    let html = #"<img src="https://x.cz/a.png" srcset="a.png 1x,b.png 2x , https://x.cz/c,d.png 300w, e.png">"#
+    var got: [String] = []
+    _ = HTMLToMarkdown.convert(html, tags: { tag in got = tag.srcset; return nil })
+    check(got == ["a.png", "b.png", "https://x.cz/c,d.png", "e.png"], "srcset \(got)")
+}
+
 test("12 The general clipboard was not touched") { _, _ in
     check(NSPasteboard.general.changeCount == generalChangeCount, "general pasteboard changed")
 }

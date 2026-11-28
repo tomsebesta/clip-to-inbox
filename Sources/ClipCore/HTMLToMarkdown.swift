@@ -14,6 +14,9 @@ public final class HTMLToMarkdown {
         public let alt: String
         public let width: Double?
         public let height: Double?
+        /// Addresses from `srcset`, as written (they may be relative or start with //).
+        /// Safari archives the one it showed, often the 2x one, not `src`.
+        public let srcset: [String]
     }
 
     private let resolveImage: (ImageTag) -> String?
@@ -35,6 +38,33 @@ public final class HTMLToMarkdown {
 
     public static func convert(_ html: String, tags: @escaping (ImageTag) -> String?) -> String {
         HTMLToMarkdown(tags: tags).convert(html)
+    }
+
+    /// The URLs of a srcset attribute ("a.png 1x, b.png 2x"), in order, without descriptors.
+    /// A URL runs to the next whitespace (it may contain commas); a trailing comma ends it.
+    static func srcsetURLs(_ attribute: String?) -> [String] {
+        guard let attribute else { return [] }
+        var out: [String] = []
+        var rest = Substring(attribute)
+        while true {
+            rest = rest.drop(while: { $0.isWhitespace || $0 == "," })
+            if rest.isEmpty { break }
+            var url = rest.prefix(while: { !$0.isWhitespace })
+            rest = rest.dropFirst(url.count)
+            var endsCandidate = false
+            while url.hasSuffix(",") { url = url.dropLast(); endsCandidate = true }
+            if !url.isEmpty { out.append(String(url)) }
+            if !endsCandidate {
+                // Skip the descriptors ("2x", "300w") up to the comma that ends the candidate.
+                var depth = 0
+                while let c = rest.first {
+                    rest = rest.dropFirst()
+                    if c == "(" { depth += 1 } else if c == ")" { depth = max(0, depth - 1) }
+                    else if c == "," && depth == 0 { break }
+                }
+            }
+        }
+        return out
     }
 
     /// Size in px from `style` (wins, as in CSS) or the width/height attribute.
@@ -360,7 +390,8 @@ public final class HTMLToMarkdown {
         guard let src = node["src"]?.trimmingCharacters(in: .whitespacesAndNewlines), !src.isEmpty,
               let target = resolveImage(ImageTag(src: src, alt: alt,
                                                  width: Self.declaredSize(node, "width"),
-                                                 height: Self.declaredSize(node, "height")))
+                                                 height: Self.declaredSize(node, "height"),
+                                                 srcset: Self.srcsetURLs(node["srcset"])))
         else { return alt }
         let safeAlt = alt.replacingOccurrences(of: "]", with: "\\]").replacingOccurrences(of: "[", with: "\\[")
         let safeTarget = target.replacingOccurrences(of: " ", with: "%20")

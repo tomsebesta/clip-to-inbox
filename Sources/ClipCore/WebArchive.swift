@@ -89,20 +89,41 @@ public struct ArchiveImageFetcher: ImageFetching {
     }
 
     public func fetch(_ urls: [URL]) -> [URL: FetchedImage] {
+        fetch(urls, alternatives: [:])
+    }
+
+    /// `alternatives`: srcset addresses per src. Safari archives the picture it showed,
+    /// on a Retina screen usually the 2x one; when several are in the archive, the largest wins.
+    /// Relative srcset addresses are read against the page address.
+    public func fetch(_ urls: [URL], alternatives: [URL: [String]]) -> [URL: FetchedImage] {
         var results: [URL: FetchedImage] = [:]
         var missing: [URL] = []
         var seen = Set<URL>()
         var taken = 0
         var bytes = 0
+        let page = archive.mainURL.flatMap(URL.init(string:))
         for url in urls where !seen.contains(url) {
             seen.insert(url)
             guard taken < limits.maxImages else { continue }
-            if let resource = archive.resource(for: url),
-               resource.data.count <= limits.maxImageBytes, bytes + resource.data.count <= limits.maxTotalBytes,
-               let image = FetchedImage.check(resource.data, mimeType: resource.mimeType, maxPixels: limits.maxPixels) {
-                results[url] = image
+            var candidates = [url]
+            for raw in alternatives[url] ?? [] {
+                let s = raw.hasPrefix("//") ? "https:" + raw : raw
+                if let u = URL(string: s, relativeTo: page ?? url)?.absoluteURL { candidates.append(u) }
+            }
+            var best: FetchedImage?
+            for candidate in candidates {
+                guard let resource = archive.resource(for: candidate),
+                      resource.data.count <= limits.maxImageBytes, bytes + resource.data.count <= limits.maxTotalBytes,
+                      let image = FetchedImage.check(resource.data, mimeType: resource.mimeType, maxPixels: limits.maxPixels)
+                else { continue }
+                // A real picture beats a pixel; between pictures the larger one.
+                if let b = best, !b.isPixel, image.isPixel || image.data.count <= b.data.count { continue }
+                best = image
+            }
+            if let best {
+                results[url] = best
                 taken += 1
-                bytes += image.data.count
+                bytes += best.data.count
             } else {
                 missing.append(url)
             }

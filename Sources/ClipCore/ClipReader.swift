@@ -106,11 +106,15 @@ public enum ClipReader {
         var downloaded: [URL: FetchedImage] = [:]
         if let fetcher {
             var wanted: [URL] = []
+            var alternatives: [URL: [String]] = [:]
             _ = HTMLToMarkdown.convert(html, tags: { tag in
-                if !Images.isPixel(width: tag.width, height: tag.height), let url = remoteURL(tag.src) { wanted.append(url) }
+                if !Images.isPixel(width: tag.width, height: tag.height), let url = remoteURL(tag.src) {
+                    wanted.append(url)
+                    if !tag.srcset.isEmpty { alternatives[url, default: []] += tag.srcset }
+                }
                 return nil
             })
-            if !wanted.isEmpty { downloaded = fetcher.fetch(wanted) }
+            if !wanted.isEmpty { downloaded = fetcher.fetch(wanted, alternatives: alternatives) }
         }
 
         var images: [ClipImage] = []
