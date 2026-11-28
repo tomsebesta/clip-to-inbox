@@ -19,6 +19,8 @@ So: copy, click the icon, and the clipboard lands in your folder as `2026-01-31-
 | Saves | plain text as `.md` only | everything in the table below, with a check |
 | Lives in | the Shortcuts menu bar | its own menu bar icon |
 
+Not using AI in a terminal? See [docs/ai-apps.md](docs/ai-apps.md) for getting the file into Claude, ChatGPT and others.
+
 ### Shortcut (1 minute)
 
 Build it once in the Shortcuts app:
