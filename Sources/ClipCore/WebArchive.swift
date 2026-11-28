@@ -71,3 +71,53 @@ public struct WebArchive {
         return key
     }
 }
+
+/// Takes web images from Safari's archive on the clipboard instead of downloading them:
+/// the browser already has them, so no request is made for those. Images the archive
+/// doesn't have (or whose bytes aren't an image) go to `web` as before.
+/// The same limits apply to both together: count, bytes per image and per save,
+/// image check, tracking pixels.
+public struct ArchiveImageFetcher: ImageFetching {
+    public let archive: WebArchive
+    public let web: ImageFetching
+    public let limits: WebImageFetcher.Limits
+
+    public init(archive: WebArchive, web: ImageFetching) {
+        self.archive = archive
+        self.web = web
+        self.limits = (web as? WebImageFetcher)?.limits ?? WebImageFetcher.Limits()
+    }
+
+    public func fetch(_ urls: [URL]) -> [URL: FetchedImage] {
+        var results: [URL: FetchedImage] = [:]
+        var missing: [URL] = []
+        var seen = Set<URL>()
+        var taken = 0
+        var bytes = 0
+        for url in urls where !seen.contains(url) {
+            seen.insert(url)
+            guard taken < limits.maxImages else { continue }
+            if let resource = archive.resource(for: url),
+               resource.data.count <= limits.maxImageBytes, bytes + resource.data.count <= limits.maxTotalBytes,
+               let image = FetchedImage.check(resource.data, mimeType: resource.mimeType, maxPixels: limits.maxPixels) {
+                results[url] = image
+                taken += 1
+                bytes += image.data.count
+            } else {
+                missing.append(url)
+            }
+        }
+        guard !missing.isEmpty, taken < limits.maxImages, bytes < limits.maxTotalBytes else { return results }
+        let rest: ImageFetching
+        if let fetcher = web as? WebImageFetcher {
+            var left = fetcher.limits
+            left.maxImages -= taken
+            left.maxTotalBytes -= bytes
+            rest = fetcher.with(limits: left)
+        } else {
+            rest = web
+        }
+        for (url, image) in rest.fetch(missing) { results[url] = image }
+        return results
+    }
+}

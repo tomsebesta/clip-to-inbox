@@ -13,6 +13,17 @@ public struct FetchedImage: Equatable {
         self.ext = ext
         self.isPixel = isPixel
     }
+
+    /// Bytes from the web or from a web archive, checked: nil when they aren't an image.
+    /// A real size of 2×2 px or less gives an empty pixel entry (dropped from the text).
+    static func check(_ data: Data, mimeType: String?, maxPixels: Int) -> FetchedImage? {
+        guard let image = Images.prepareDownloaded(data, mimeType: mimeType, maxPixels: maxPixels) else { return nil }
+        if let size = Images.pixelSize(image.data),
+           Images.isPixel(width: Double(size.width), height: Double(size.height)) {
+            return FetchedImage(data: Data(), ext: image.ext, isPixel: true)
+        }
+        return FetchedImage(data: image.data, ext: image.ext)
+    }
 }
 
 /// Downloads images for HTML that only links them. Blocking: call it off the main thread
@@ -58,6 +69,11 @@ public final class WebImageFetcher: ImageFetching {
     public init(limits: Limits = Limits(), protocolClasses: [AnyClass] = []) {
         self.limits = limits
         self.protocolClasses = protocolClasses
+    }
+
+    /// The same fetcher with other limits (the share left after images taken from a web archive).
+    public func with(limits: Limits) -> WebImageFetcher {
+        WebImageFetcher(limits: limits, protocolClasses: protocolClasses)
     }
 
     /// The URL that is actually requested, or nil when it must not be.
@@ -288,13 +304,8 @@ private final class Batch: NSObject, URLSessionDataDelegate {
         }
         guard !finished, error == nil, !rejected.contains(id), let index = jobOf[id], let data = buffers[id],
               let status = (task.response as? HTTPURLResponse)?.statusCode, (200...299).contains(status),
-              let image = Images.prepareDownloaded(data, mimeType: mimeOf[id], maxPixels: limits.maxPixels)
+              let image = FetchedImage.check(data, mimeType: mimeOf[id], maxPixels: limits.maxPixels)
         else { return }
-        if let size = Images.pixelSize(image.data),
-           Images.isPixel(width: Double(size.width), height: Double(size.height)) {
-            results[jobs[index].original] = FetchedImage(data: Data(), ext: image.ext, isPixel: true)
-            return
-        }
-        results[jobs[index].original] = FetchedImage(data: image.data, ext: image.ext)
+        results[jobs[index].original] = image
     }
 }

@@ -190,7 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let date = Date()
         let prefs = ClipPreferences()
         let downloads = prefs.downloadImages
-        let fetcher = prefs.imageFetcher()
+        let fetcher = prefs.imageFetcher(for: .general)
         let header = prefs.header(for: .general)
         busy = true
         if case .webPage = payload, downloads {
@@ -361,7 +361,7 @@ func runCommandLine(_ args: [String]) -> Int32? {
         return 0
     case "--save":
         let prefs = ClipPreferences()
-        let info = describe(ClipWriter.save(from: .general, to: Settings.folder, fetcher: prefs.imageFetcher(),
+        let info = describe(ClipWriter.save(from: .general, to: Settings.folder, fetcher: prefs.imageFetcher(for: .general),
                                                     header: prefs.header(for: .general)),
                             downloads: prefs.downloadImages)
         print(info.title + (info.body.isEmpty ? "" : " (\(info.body))") + " in \(Settings.folder.path)")

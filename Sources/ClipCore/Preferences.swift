@@ -33,7 +33,18 @@ public struct ClipPreferences {
     }
 
     /// The fetcher for one save: `web` when downloading is on, otherwise one that never connects.
-    public func imageFetcher(web: @autoclosure () -> ImageFetching = WebImageFetcher()) -> ImageFetching {
-        downloadImages ? web() : NoImageFetching()
+    /// With a Safari `archive` on the clipboard, its images are used first and only the rest
+    /// is downloaded. Off means no web images at all, not even from the archive.
+    public func imageFetcher(web: @autoclosure () -> ImageFetching = WebImageFetcher(),
+                             archive: WebArchive? = nil) -> ImageFetching {
+        guard downloadImages else { return NoImageFetching() }
+        if let archive, !archive.resources.isEmpty { return ArchiveImageFetcher(archive: archive, web: web()) }
+        return web()
+    }
+
+    /// Same, with the archive read from `pasteboard` (only when downloading is on).
+    public func imageFetcher(for pasteboard: NSPasteboard,
+                             web: @autoclosure () -> ImageFetching = WebImageFetcher()) -> ImageFetching {
+        imageFetcher(web: web(), archive: downloadImages ? WebArchive(pasteboard: pasteboard) : nil)
     }
 }

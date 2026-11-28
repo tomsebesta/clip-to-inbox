@@ -1155,6 +1155,124 @@ test("20g Header on, image only: the .png gets no header") { pb, dir in
     check(savedKind(r) == .image && (try? Data(contentsOf: savedURL(r)!)) == png, "png changed: \(r)")
 }
 
+// MARK: - 21. Images from Safari's web archive
+
+/// Save with the switches as in the app: downloading on unless `downloads` is false.
+func saveSafari(_ pb: NSPasteboard, _ dir: URL, downloads: Bool = true,
+                web: @autoclosure () -> ImageFetching = fakeFetcher()) -> SaveResult {
+    var result = SaveResult.failed("not run")
+    withTestDefaults { d in
+        let prefs = ClipPreferences(defaults: d)
+        prefs.downloadImages = downloads
+        result = ClipWriter.save(from: pb, to: dir, date: fixedDate, fetcher: prefs.imageFetcher(for: pb, web: web()))
+    }
+    return result
+}
+
+test("21a Safari archive has the image: written from the archive, no request, name from the URL") { pb, dir in
+    let png = makePNG()
+    FakeWeb.reset([:])
+    let html = "<p>Článek</p><img src=\"https://example.com/media/graf-trzeb.png\" alt=\"Graf\"><p>Konec</p>"
+    putSafari(html, archive: makeArchive(main: "https://example.com/clanek",
+                                         subresources: [("https://example.com/media/graf-trzeb.png", "image/png", png)]), pb)
+    let r = saveSafari(pb, dir)
+    check(FakeWeb.requests.isEmpty, "requests sent: \(FakeWeb.requests.map { $0.url!.absoluteString })")
+    check(savedKind(r) == .folder && notDownloaded(r) == 0, "result \(r)")
+    check(readMD(r) == "Článek\n\n![Graf](img-01-graf-trzeb.png)\n\nKonec\n", "md \(readMD(r).debugDescription)")
+    if let url = savedURL(r) {
+        check(contents(url) == ["img-01-graf-trzeb.png", "text.md"], "files \(contents(url))")
+        check((try? Data(contentsOf: url.appendingPathComponent("img-01-graf-trzeb.png"))) == png, "bytes differ")
+    }
+}
+
+test("21b Safari archive without the image: downloaded as before; only that one is requested") { pb, dir in
+    let png = makePNG()
+    let other = makePNG(width: 5, height: 5)
+    FakeWeb.reset(["https://example.com/b.png": .ok(other, contentType: "image/png")])
+    putSafari("<img src=\"https://example.com/a.png\"><img src=\"https://example.com/b.png\"><img src=\"https://example.com/c.png\">",
+              archive: makeArchive(main: "https://example.com/", subresources: [
+                ("https://example.com/a.png", "image/png", png),
+                ("https://example.com/unrelated.css", "text/css", Data("p{}".utf8)),
+              ]), pb)
+    let r = saveSafari(pb, dir)
+    let asked = FakeWeb.requests.map { $0.url!.absoluteString }.sorted()
+    check(asked == ["https://example.com/b.png", "https://example.com/c.png"], "requests \(asked)")
+    check(readMD(r) == "![](img-01-a.png)![](img-02-b.png)![](https://example.com/c.png)\n", "md \(readMD(r).debugDescription)")
+    check(notDownloaded(r) == 1, "not downloaded \(String(describing: notDownloaded(r)))")
+}
+
+test("21c Archive lookup: percent escapes, &amp; in the query, //host and http vs https, port, fragment") { pb, dir in
+    let png = makePNG()
+    FakeWeb.reset([:])
+    let html = """
+    <img src="https://example.com/obr%C3%A1zek%20jedna.png"><img src="//cdn.example.com/i.png?w=10&amp;h=5">\
+    <img src="https://EXAMPLE.com:443/x.png#top"><img src="http://example.com/y.png">
+    """
+    putSafari(html, archive: makeArchive(main: "https://example.com/", subresources: [
+        ("https://example.com/obrázek jedna.png".addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.union(.urlHostAllowed).union(CharacterSet(charactersIn: ":/")))!, "image/png", png),
+        ("http://cdn.example.com/i.png?w=10&h=5", "image/png", makePNG(width: 6, height: 6)),
+        ("https://example.com/x.png", "image/png", makePNG(width: 7, height: 7)),
+        ("https://example.com/y.png", "image/png", makePNG(width: 8, height: 8)),
+    ]), pb)
+    let r = saveSafari(pb, dir)
+    check(FakeWeb.requests.isEmpty, "requests \(FakeWeb.requests.map { $0.url!.absoluteString })")
+    check(readMD(r) == "![](img-01-obrázek-jedna.png)![](img-02-i.png)![](img-03-x.png)![](img-04-y.png)\n", "md \(readMD(r).debugDescription)")
+}
+
+test("21d Download Web Images off: nothing from the archive either, no request, links stay") { pb, dir in
+    FakeWeb.reset(["https://example.com/a.png": .ok(makePNG(), contentType: "image/png")])
+    putSafari("<p>Mail</p><img src=\"https://example.com/a.png\">",
+              archive: makeArchive(main: "https://example.com/", subresources: [("https://example.com/a.png", "image/png", makePNG())]), pb)
+    let r = saveSafari(pb, dir, downloads: false)
+    check(FakeWeb.requests.isEmpty, "requests sent")
+    check(savedKind(r) == .markdown && readMD(r) == "Mail\n\n![](https://example.com/a.png)\n", "result \(r) \(readMD(r).debugDescription)")
+}
+
+test("21e Archive bytes are checked: not an image goes to the download, pixels are dropped, SVG needs <svg") { pb, dir in
+    FakeWeb.reset([:])
+    let svg = Data("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"10\"></svg>".utf8)
+    putSafari("<p>T</p><img src=\"https://example.com/page.png\"><img src=\"https://example.com/p.gif\"><img src=\"https://example.com/i.svg\"><img src=\"https://example.com/fake.svg\">",
+              archive: makeArchive(main: "https://example.com/", subresources: [
+                ("https://example.com/page.png", "text/html", Data("<html>login</html>".utf8)),
+                ("https://example.com/p.gif", "image/png", makePNG(width: 1, height: 1)),
+                ("https://example.com/i.svg", "image/svg+xml", svg),
+                ("https://example.com/fake.svg", "image/svg+xml", Data("hello".utf8)),
+              ]), pb)
+    let r = saveSafari(pb, dir)
+    let asked = FakeWeb.requests.map { $0.url!.absoluteString }.sorted()
+    check(asked == ["https://example.com/fake.svg", "https://example.com/page.png"], "requests \(asked)")
+    check(readMD(r) == "T\n\n![](https://example.com/page.png)![](img-01-i.svg)![](https://example.com/fake.svg)\n", "md \(readMD(r).debugDescription)")
+    check(notDownloaded(r) == 2, "not downloaded \(String(describing: notDownloaded(r)))")
+}
+
+test("21f Limits count archive and web together: images per save, bytes per image") { pb, dir in
+    FakeWeb.reset(["https://example.com/d.png": .ok(makePNG(), contentType: "image/png")])
+    let subs = ["a", "b", "c"].map { ("https://example.com/\($0).png", "image/png", makePNG()) }
+    putSafari("<img src=\"https://example.com/a.png\"><img src=\"https://example.com/b.png\"><img src=\"https://example.com/c.png\"><img src=\"https://example.com/d.png\">",
+              archive: makeArchive(main: "https://example.com/", subresources: subs), pb)
+    let r = saveSafari(pb, dir, web: fakeFetcher { $0.maxImages = 2 })
+    check(FakeWeb.requests.isEmpty, "requests \(FakeWeb.requests.count)")
+    check(readMD(r) == "![](img-01-a.png)![](img-02-b.png)![](https://example.com/c.png)![](https://example.com/d.png)\n", "md \(readMD(r).debugDescription)")
+
+    let sub = dir.appendingPathComponent("big", isDirectory: true)
+    try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: false)
+    FakeWeb.reset([:])
+    let big = makePNG(width: 200, height: 200)
+    putSafari("<img src=\"https://example.com/big.png\">",
+              archive: makeArchive(main: "https://example.com/", subresources: [("https://example.com/big.png", "image/png", big)]), pb)
+    let r2 = saveSafari(pb, sub, web: fakeFetcher { $0.maxImageBytes = big.count - 1 })
+    check(readMD(r2) == "![](https://example.com/big.png)\n", "too big saved: \(readMD(r2).debugDescription)")
+}
+
+test("21g Archive image on a local address (127.0.0.1): taken from the archive, never contacted") { pb, dir in
+    FakeWeb.reset([:])
+    putSafari("<img src=\"http://127.0.0.1:8080/local.png\">",
+              archive: makeArchive(main: "http://127.0.0.1:8080/", subresources: [("http://127.0.0.1:8080/local.png", "image/png", makePNG())]), pb)
+    let r = saveSafari(pb, dir)
+    check(FakeWeb.requests.isEmpty, "requests sent")
+    check(readMD(r) == "![](img-01-local.png)\n", "md \(readMD(r).debugDescription)")
+}
+
 test("12 The general clipboard was not touched") { _, _ in
     check(NSPasteboard.general.changeCount == generalChangeCount, "general pasteboard changed")
 }
